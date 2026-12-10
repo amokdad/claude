@@ -86,6 +86,33 @@ public sealed class DeploymentService(
         return OpResult<(ServiceDefinition, ServiceVersionRecord, CompilationResult)>.Success((def, record, compiled));
     }
 
+    /// <summary>
+    /// Runs one test case through the workflow engine installed in a Dataverse environment (see <see cref="Dataverse.DataverseRuntimeCheck"/>).
+    /// Creates real records there, so it is refused on protected environments.
+    /// </summary>
+    public async Task<OpResult<Dataverse.DataverseRuntimeCheck.Result>> RuntimeCheckAsync(string key, string version, string environmentKey,
+        Dataverse.IDataverseRequestExecutorFactory executors, string actor, CancellationToken ct = default)
+    {
+        await EnsureDefaultEnvironmentsAsync(ct);
+        var env = await db.Environments.AsNoTracking().FirstOrDefaultAsync(e => e.Key == environmentKey, ct);
+        if (env is null || env.Kind != EnvironmentKinds.Dataverse)
+            return OpResult<Dataverse.DataverseRuntimeCheck.Result>.Fail(404, $"Dataverse environment '{environmentKey}' not found.");
+        if (env.IsProtected)
+            return OpResult<Dataverse.DataverseRuntimeCheck.Result>.Fail(409, $"{env.Name} is protected: the runtime check creates test records, so it only runs on development environments.");
+        var compiled = await CompileVersionAsync(key, version, ct);
+        if (!compiled.Ok) return OpResult<Dataverse.DataverseRuntimeCheck.Result>.Fail(compiled.Status, compiled.Error!, compiled.Details);
+        var (def, _, result) = compiled.Value;
+        var caseTable = Dataverse.DataverseDeploymentTarget.ServiceCases(result.Components ?? []).FirstOrDefault()?.CaseTable;
+        if (caseTable is null) return OpResult<Dataverse.DataverseRuntimeCheck.Result>.Fail(422, "The service has no case table.");
+        var executor = executors.For(env.Connection);
+        if (executor is null) return OpResult<Dataverse.DataverseRuntimeCheck.Result>.Fail(503, $"{env.Name} has no saved connection.");
+
+        var check = await new Dataverse.DataverseRuntimeCheck(executor).RunAsync(def, caseTable, ct);
+        audit.Add(actor, key, version, "runtimeChecked", $"{env.Name}: case {check.CaseId} {(check.Closed ? "ran to the end" : "did not finish")}");
+        await db.SaveChangesAsync(ct);
+        return OpResult<Dataverse.DataverseRuntimeCheck.Result>.Success(check);
+    }
+
     public async Task<OpResult<PlanResponse>> PlanAsync(string key, string version, string environmentKey, string actor, CancellationToken ct = default)
     {
         await EnsureDefaultEnvironmentsAsync(ct);

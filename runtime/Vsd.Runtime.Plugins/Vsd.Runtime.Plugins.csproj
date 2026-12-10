@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Dataverse plug-ins must target .NET Framework 4.6.2 and be strong-name signed before registration.
-    Signing: generate a key (sn -k vsd.snk), then set SignAssembly=true and AssemblyOriginatorKeyFile=vsd.snk.
+    Dataverse plug-ins must target .NET Framework 4.6.2 and be strong-name signed before registration (see below).
     The engine sources are compiled into this assembly so it registers as a single plug-in assembly
     (no ILMerge, no dependent-assembly package needed).
     The runtime workstream owns this folder.
@@ -12,6 +11,18 @@
     <Nullable>disable</Nullable>
     <RootNamespace>Vsd.Runtime.Plugins</RootNamespace>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <!--
+    Strong-name signing (Dataverse refuses unsigned plug-ins). The key stays on the build machine and is never
+    committed (*.snk is git-ignored). Put it at runtime/vsd.snk, or pass -p:VsdKeyFile=<path>. Without a key the
+    assembly builds unsigned (CI), and Deploy skips installing the workflow engine.
+  -->
+  <PropertyGroup>
+    <VsdKeyFile Condition="'$(VsdKeyFile)' == ''">$(MSBuildThisFileDirectory)..\vsd.snk</VsdKeyFile>
+  </PropertyGroup>
+  <PropertyGroup Condition="Exists('$(VsdKeyFile)')">
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>$(VsdKeyFile)</AssemblyOriginatorKeyFile>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Vsd.Runtime.Engine\**\*.cs" Exclude="..\Vsd.Runtime.Engine\obj\**;..\Vsd.Runtime.Engine\bin\**" LinkBase="Engine" />

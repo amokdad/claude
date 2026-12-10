@@ -139,6 +139,34 @@ namespace Vsd.Runtime.Tests
         }
 
         [Fact]
+        public void A_new_case_record_starts_its_workflow_and_moves_past_the_start_step()
+        {
+            EnsureBaseline();
+            var license = new Entity("vsd_licenserenewal") { ["vsd_identityverified"] = false, ["vsd_fee"] = new Money(0m) };
+            license.Id = _org.Create(license);
+
+            Run(new CaseCreatedPlugin("tradeLicenseRenewal", null), license, Sara);
+
+            var instance = _org.All(RuntimeSchema.Instance.Table).Single();
+            Assert.Equal("vsd_licenserenewal", instance.GetAttributeValue<string>(RuntimeSchema.Instance.RegardingTable));
+            Assert.Equal(license.Id.ToString(), instance.GetAttributeValue<string>(RuntimeSchema.Instance.RegardingId));
+            Assert.Equal("submitted", instance.GetAttributeValue<string>(RuntimeSchema.Instance.StartOutcome)); // the start step's only outcome
+
+            // In Dataverse the instance's Create fires StartCasePlugin.
+            Run(new StartCasePlugin(), instance, Sara, depth: 2);
+            Assert.Equal("review", Instance(instance.Id).GetAttributeValue<string>(RuntimeSchema.Instance.CurrentSteps));
+            Assert.Equal("review", _org.All("vsd_licenserenewal").Single().GetAttributeValue<string>("vsd_currentstepid"));
+        }
+
+        [Fact]
+        public void A_case_step_without_a_service_key_fails_clearly()
+        {
+            var license = new Entity("vsd_licenserenewal", Guid.NewGuid());
+            var ex = Assert.Throws<InvalidPluginExecutionException>(() => Run(new CaseCreatedPlugin(), license, Sara));
+            Assert.Contains("service key", ex.Message);
+        }
+
+        [Fact]
         public void Back_office_claims_completes_and_approves_through_work_items()
         {
             var id = Submit();

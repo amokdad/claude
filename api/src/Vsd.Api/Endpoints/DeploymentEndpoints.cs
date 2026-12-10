@@ -20,6 +20,11 @@ public static class DeploymentEndpoints
         g.MapPost("/plan", async (string key, string version, string? environment, HttpRequest req, DeploymentService deployments, CancellationToken ct) =>
             (await deployments.PlanAsync(key, version, environment ?? "dev", Actor.Of(req), ct)).ToResult());
 
+        // Run one test case through the installed workflow engine (development environments only; creates test records).
+        g.MapPost("/runtime-check", async (string key, string version, string environment, HttpRequest req, DeploymentService deployments,
+                Vsd.Infrastructure.Deployment.Dataverse.IDataverseRequestExecutorFactory executors, CancellationToken ct) =>
+            (await deployments.RuntimeCheckAsync(key, version, environment, executors, Actor.Of(req), ct)).ToResult());
+
         // Start a deploy job. ?wait=true runs it inline and returns the finished job (handy for pipelines).
         g.MapPost("/deploy", async (string key, string version, DeployRequest body, bool? wait, HttpRequest req, DeploymentService deployments, CancellationToken ct) =>
         {
