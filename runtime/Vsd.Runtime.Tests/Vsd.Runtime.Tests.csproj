@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Runs on .NET 10. Engine: project reference. Plug-ins + Dataverse adapters: the same source files as the
+    net462 plug-in assembly, compiled against the Microsoft.Xrm.Sdk that ships with Dataverse.Client, and
+    exercised through an in-memory IOrganizationService (Fakes/FakeOrganizationService.cs).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vsd.Runtime.Engine\Vsd.Runtime.Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Vsd.Runtime.Plugins\**\*.cs" Exclude="..\Vsd.Runtime.Plugins\obj\**;..\Vsd.Runtime.Plugins\bin\**" LinkBase="Plugins" />
+    <None Include="..\..\samples\trade-license-renewal.json" Link="samples\trade-license-renewal.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.PowerPlatform.Dataverse.Client" Version="1.2.27" />
+    <!-- Patched versions of vulnerable transitive packages pulled in by Dataverse.Client (same pins as api/). -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

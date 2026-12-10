@@ -2,6 +2,8 @@
   <!--
     Dataverse plug-ins must target .NET Framework 4.6.2 and be strong-name signed before registration.
     Signing: generate a key (sn -k vsd.snk), then set SignAssembly=true and AssemblyOriginatorKeyFile=vsd.snk.
+    The engine sources are compiled into this assembly so it registers as a single plug-in assembly
+    (no ILMerge, no dependent-assembly package needed).
     The runtime workstream owns this folder.
   -->
   <PropertyGroup>
@@ -9,7 +11,11 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <RootNamespace>Vsd.Runtime.Plugins</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Vsd.Runtime.Engine\**\*.cs" Exclude="..\Vsd.Runtime.Engine\obj\**;..\Vsd.Runtime.Engine\bin\**" LinkBase="Engine" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CrmSdk.CoreAssemblies" Version="9.0.2.60" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
