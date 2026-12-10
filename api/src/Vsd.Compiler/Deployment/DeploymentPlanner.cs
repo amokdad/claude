@@ -140,19 +140,17 @@ public static class DeploymentPlanner
     }
 
     /// <summary>
-    /// A column that is already wider in the environment than the design asks for, without this designer having made
-    /// it wider (it was created elsewhere or by an older build), is kept as it is: shrinking it only rejects longer
-    /// values. A length the designer itself shrank since the last deploy still plans the change and warns.
+    /// A column that is already wider in the environment than the design asks for is kept as it is when this designer
+    /// never deployed it (it was created elsewhere or by an older build), and always for the shared runtime tables:
+    /// shrinking only rejects longer values. A service column this designer deployed is still planned back to the design.
     /// </summary>
     private static JsonObject KeepWiderColumn(DeploymentComponent c, DeploymentComponent? prev, JsonObject? baseline)
     {
         if (c.Kind != "column" || Number(baseline?["maxLength"]) is not { } live || Number(c.Spec["maxLength"]) is not { } asked || live <= asked)
             return c.Spec;
-        // Runtime platform tables are shared by every service and may have been created wider by an older build:
-        // never shrink them. For a service's own columns a length the designer shrank since the last deploy still applies.
         var platform = Generators.Runtime.RuntimePlatform.IsPlatformTable((string?)c.Spec["table"] ?? c.Key.Split('.')[0]);
-        if (!platform && Number(prev?.Spec["maxLength"]) is { } deployed && deployed > asked)
-            return c.Spec;
+        if (!platform && prev is not null)
+            return c.Spec; // deployed by this designer before: a wider live length is drift and is overwritten
         var wider = (JsonObject)c.Spec.DeepClone();
         wider["maxLength"] = live;
         return wider;
