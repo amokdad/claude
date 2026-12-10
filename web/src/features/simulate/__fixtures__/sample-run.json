@@ -1,0 +1,1622 @@
+{
+ "status": "completed",
+ "endStepId": "completed",
+ "endResult": "success",
+ "caseStatus": "completed",
+ "startedAt": "2026-12-07T09:00:00+04:00",
+ "finishedAt": "2026-12-18T09:00:00+04:00",
+ "workingDays": 9,
+ "timeZone": "Asia/Dubai",
+ "trace": [
+  {
+   "seq": 1,
+   "kind": "step",
+   "stepId": "submit",
+   "stepType": "start",
+   "stepName": {
+    "ar": "تقديم الطلب",
+    "en": "Submit application"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-07T09:00:00+04:00",
+   "completedAt": "2026-12-07T09:00:00+04:00",
+   "status": "submitted",
+   "outcomeId": "submitted",
+   "outcomeLabel": {
+    "ar": "تقديم",
+    "en": "Submit"
+   },
+   "outcomeAssumed": false,
+   "assignee": {
+    "kind": "applicant",
+    "id": "applicant",
+    "name": "Mariam Haddad",
+    "teamId": null,
+    "strategyId": "asgSubmitter",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "case.started",
+     "args": {
+      "who": "Mariam Haddad"
+     },
+     "text": "Case submitted by Mariam Haddad."
+    },
+    {
+     "code": "assign.submitter",
+     "args": {
+      "who": "Mariam Haddad"
+     },
+     "text": "Assigned to the applicant who submitted (Mariam Haddad)."
+    }
+   ],
+   "rules": [
+    {
+     "source": "eligibility",
+     "id": "eligibility",
+     "label": null,
+     "matched": true,
+     "trace": {
+      "op": "and",
+      "result": true,
+      "left": null,
+      "operator": null,
+      "actual": null,
+      "expected": null,
+      "rightRef": null,
+      "expression": null,
+      "description": null,
+      "error": null,
+      "children": [
+       {
+        "op": "compare",
+        "result": true,
+        "left": "form.license.status",
+        "operator": "in",
+        "actual": "active",
+        "expected": [
+         "active",
+         "expired"
+        ],
+        "rightRef": null,
+        "expression": null,
+        "description": null,
+        "error": null,
+        "children": null,
+        "text": "form.license.status (active) in [active, expired] → true"
+       },
+       {
+        "op": "compare",
+        "result": true,
+        "left": "form.license.daysToExpiry",
+        "operator": "le",
+        "actual": 30,
+        "expected": 60,
+        "rightRef": null,
+        "expression": null,
+        "description": null,
+        "error": null,
+        "children": null,
+        "text": "form.license.daysToExpiry (30) le 60 → true"
+       }
+      ],
+      "text": "and(2) → true"
+     }
+    }
+   ],
+   "actions": [
+    {
+     "actionId": "verifyIdentity",
+     "name": "Verify applicant identity",
+     "type": "callApi",
+     "trigger": "onExit",
+     "skipped": false,
+     "detail": null
+    },
+    {
+     "actionId": "createRenewalRecord",
+     "name": "Create license renewal record",
+     "type": "createRecord",
+     "trigger": "onExit",
+     "skipped": false,
+     "detail": null
+    },
+    {
+     "actionId": "notifyReceipt",
+     "name": "Receipt to applicant",
+     "type": "notify",
+     "trigger": "onExit",
+     "skipped": false,
+     "detail": null
+    }
+   ],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t1",
+     "toStepId": "review"
+    }
+   ]
+  },
+  {
+   "seq": 2,
+   "kind": "step",
+   "stepId": "review",
+   "stepType": "task",
+   "stepName": {
+    "ar": "المراجعة",
+    "en": "Review"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-07T09:00:00+04:00",
+   "completedAt": "2026-12-08T09:00:00+04:00",
+   "status": "underReview",
+   "outcomeId": "returnForInfo",
+   "outcomeLabel": {
+    "ar": "إعادة لطلب معلومات",
+    "en": "Return for info"
+   },
+   "outcomeAssumed": false,
+   "assignee": {
+    "kind": "user",
+    "id": "uOmar",
+    "name": "Omar Saleh",
+    "teamId": "teamReviewersNorth",
+    "strategyId": "asgNorthRoundRobin",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.byFieldValue",
+     "args": {
+      "field": "var.region",
+      "value": "North",
+      "strategy": "Reviewers North round-robin"
+     },
+     "text": "var.region = North → Reviewers North round-robin."
+    },
+    {
+     "code": "assign.roundRobin",
+     "args": {
+      "team": "Reviewers – North",
+      "user": "Omar Saleh"
+     },
+     "text": "Round-robin in Reviewers – North: next in rotation is Omar Saleh."
+    },
+    {
+     "code": "outcome.chosen",
+     "args": {
+      "outcome": "Return for info"
+     },
+     "text": "Outcome: Return for info."
+    },
+    {
+     "code": "sla.due",
+     "args": {
+      "policy": "Review",
+      "target": "P3D",
+      "due": "Thu 10 Dec 2026 09:00"
+     },
+     "text": "SLA Review (P3D): due Thu 10 Dec 2026 09:00."
+    },
+    {
+     "code": "sla.paused",
+     "args": {
+      "policy": "Review",
+      "outcome": "Return for info"
+     },
+     "text": "SLA Review paused by outcome Return for info."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": {
+    "policyId": "slaReview",
+    "name": "Review",
+    "target": "P3D",
+    "calendarId": "uaeGov",
+    "startedAt": "2026-12-07T09:00:00+04:00",
+    "dueAt": "2026-12-10T09:00:00+04:00",
+    "completedAt": "2026-12-08T09:00:00+04:00",
+    "breached": false,
+    "pausedMinutes": 0,
+    "usedPercent": 33.3
+   },
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t2",
+     "toStepId": "info"
+    }
+   ]
+  },
+  {
+   "seq": 3,
+   "kind": "step",
+   "stepId": "info",
+   "stepType": "task",
+   "stepName": {
+    "ar": "طلب معلومات",
+    "en": "Request info"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-08T09:00:00+04:00",
+   "completedAt": "2026-12-09T09:00:00+04:00",
+   "status": "infoRequested",
+   "outcomeId": "resubmitted",
+   "outcomeLabel": {
+    "ar": "إعادة التقديم",
+    "en": "Resubmit"
+   },
+   "outcomeAssumed": false,
+   "assignee": {
+    "kind": "applicant",
+    "id": "applicant",
+    "name": "Mariam Haddad",
+    "teamId": null,
+    "strategyId": "asgSubmitter",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.submitter",
+     "args": {
+      "who": "Mariam Haddad"
+     },
+     "text": "Assigned to the applicant who submitted (Mariam Haddad)."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t3",
+     "toStepId": "review"
+    }
+   ]
+  },
+  {
+   "seq": 4,
+   "kind": "step",
+   "stepId": "review",
+   "stepType": "task",
+   "stepName": {
+    "ar": "المراجعة",
+    "en": "Review"
+   },
+   "branch": null,
+   "visit": 2,
+   "enteredAt": "2026-12-09T09:00:00+04:00",
+   "completedAt": "2026-12-10T09:00:00+04:00",
+   "status": "underReview",
+   "outcomeId": "recommend",
+   "outcomeLabel": {
+    "ar": "توصية",
+    "en": "Recommend"
+   },
+   "outcomeAssumed": false,
+   "assignee": {
+    "kind": "user",
+    "id": "uOmar",
+    "name": "Omar Saleh",
+    "teamId": "teamReviewersNorth",
+    "strategyId": "asgNorthRoundRobin",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.sticky",
+     "args": {
+      "user": "Omar Saleh"
+     },
+     "text": "Back to Omar Saleh, who handled this step before."
+    },
+    {
+     "code": "outcome.chosen",
+     "args": {
+      "outcome": "Recommend"
+     },
+     "text": "Outcome: Recommend."
+    },
+    {
+     "code": "sla.resumed",
+     "args": {
+      "policy": "Review",
+      "remaining": "16"
+     },
+     "text": "SLA Review resumed with 16 working hours left."
+    },
+    {
+     "code": "sla.due",
+     "args": {
+      "policy": "Review",
+      "target": "P3D",
+      "due": "Fri 11 Dec 2026 09:00"
+     },
+     "text": "SLA Review (P3D): due Fri 11 Dec 2026 09:00."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": {
+    "policyId": "slaReview",
+    "name": "Review",
+    "target": "P3D",
+    "calendarId": "uaeGov",
+    "startedAt": "2026-12-09T09:00:00+04:00",
+    "dueAt": "2026-12-11T09:00:00+04:00",
+    "completedAt": "2026-12-10T09:00:00+04:00",
+    "breached": false,
+    "pausedMinutes": 0,
+    "usedPercent": 66.7
+   },
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t5",
+     "toStepId": "needsInspection"
+    }
+   ]
+  },
+  {
+   "seq": 5,
+   "kind": "step",
+   "stepId": "needsInspection",
+   "stepType": "decision",
+   "stepName": {
+    "ar": "هل يلزم تفتيش؟",
+    "en": "Needs inspection?"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-10T09:00:00+04:00",
+   "completedAt": "2026-12-10T09:00:00+04:00",
+   "status": "underReview",
+   "outcomeId": null,
+   "outcomeLabel": null,
+   "outcomeAssumed": false,
+   "assignee": null,
+   "reasons": [
+    {
+     "code": "decision.matched",
+     "args": {
+      "rule": "t6 (Yes)",
+      "to": "Split"
+     },
+     "text": "Rule t6 (Yes) matched → Split."
+    }
+   ],
+   "rules": [
+    {
+     "source": "transition",
+     "id": "t6",
+     "label": {
+      "en": "Yes"
+     },
+     "matched": true,
+     "trace": {
+      "op": "or",
+      "result": true,
+      "left": null,
+      "operator": null,
+      "actual": null,
+      "expected": null,
+      "rightRef": null,
+      "expression": null,
+      "description": null,
+      "error": null,
+      "children": [
+       {
+        "op": "compare",
+        "result": true,
+        "left": "var.needsInspection",
+        "operator": "eq",
+        "actual": true,
+        "expected": true,
+        "rightRef": null,
+        "expression": null,
+        "description": null,
+        "error": null,
+        "children": null,
+        "text": "var.needsInspection (true) eq true → true"
+       },
+       {
+        "op": "and",
+        "result": true,
+        "left": null,
+        "operator": null,
+        "actual": null,
+        "expected": null,
+        "rightRef": null,
+        "expression": null,
+        "description": null,
+        "error": null,
+        "children": [
+         {
+          "op": "compare",
+          "result": true,
+          "left": "var.region",
+          "operator": "eq",
+          "actual": "North",
+          "expected": "North",
+          "rightRef": null,
+          "expression": null,
+          "description": null,
+          "error": null,
+          "children": null,
+          "text": "var.region (North) eq North → true"
+         },
+         {
+          "op": "compare",
+          "result": true,
+          "left": "form.renewalPeriodYears",
+          "operator": "ge",
+          "actual": 3,
+          "expected": 3,
+          "rightRef": null,
+          "expression": null,
+          "description": null,
+          "error": null,
+          "children": null,
+          "text": "form.renewalPeriodYears (3) ge 3 → true"
+         }
+        ],
+        "text": "and(2) → true"
+       }
+      ],
+      "text": "or(2) → true"
+     }
+    }
+   ],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t6",
+     "toStepId": "split"
+    }
+   ]
+  },
+  {
+   "seq": 6,
+   "kind": "step",
+   "stepId": "split",
+   "stepType": "parallelSplit",
+   "stepName": {
+    "ar": "تفرع",
+    "en": "Split"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-10T09:00:00+04:00",
+   "completedAt": "2026-12-10T09:00:00+04:00",
+   "status": "inspection",
+   "outcomeId": null,
+   "outcomeLabel": null,
+   "outcomeAssumed": false,
+   "assignee": null,
+   "reasons": [
+    {
+     "code": "split.branches",
+     "args": {
+      "count": "2",
+      "steps": "Site inspection, Municipality NOC"
+     },
+     "text": "Split into 2 parallel branches: Site inspection, Municipality NOC."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t8",
+     "toStepId": "inspection"
+    },
+    {
+     "transitionId": "t9",
+     "toStepId": "noc"
+    }
+   ]
+  },
+  {
+   "seq": 7,
+   "kind": "step",
+   "stepId": "inspection",
+   "stepType": "task",
+   "stepName": {
+    "ar": "التفتيش الميداني",
+    "en": "Site inspection"
+   },
+   "branch": "inspection",
+   "visit": 1,
+   "enteredAt": "2026-12-10T09:00:00+04:00",
+   "completedAt": "2026-12-11T09:00:00+04:00",
+   "status": "inspection",
+   "outcomeId": "fail",
+   "outcomeLabel": {
+    "ar": "راسب",
+    "en": "Fail"
+   },
+   "outcomeAssumed": false,
+   "assignee": {
+    "kind": "user",
+    "id": "uRami",
+    "name": "Rami Haddad",
+    "teamId": "teamInspectors",
+    "strategyId": "asgInspectorsLeastLoaded",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.leastLoaded",
+     "args": {
+      "team": "Inspectors",
+      "user": "Rami Haddad",
+      "load": "0"
+     },
+     "text": "Least loaded in Inspectors: Rami Haddad has 0 open cases."
+    },
+    {
+     "code": "outcome.chosen",
+     "args": {
+      "outcome": "Fail"
+     },
+     "text": "Outcome: Fail."
+    },
+    {
+     "code": "sla.due",
+     "args": {
+      "policy": "Inspection",
+      "target": "P5D",
+      "due": "Thu 17 Dec 2026 09:00"
+     },
+     "text": "SLA Inspection (P5D): due Thu 17 Dec 2026 09:00."
+    },
+    {
+     "code": "parallel.exit",
+     "args": {},
+     "text": "Loop-back from a parallel branch: the other branches are cancelled."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": {
+    "policyId": "slaInspection",
+    "name": "Inspection",
+    "target": "P5D",
+    "calendarId": "uaeGov",
+    "startedAt": "2026-12-10T09:00:00+04:00",
+    "dueAt": "2026-12-17T09:00:00+04:00",
+    "completedAt": "2026-12-11T09:00:00+04:00",
+    "breached": false,
+    "pausedMinutes": 0,
+    "usedPercent": 20
+   },
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t10b",
+     "toStepId": "review"
+    }
+   ]
+  },
+  {
+   "seq": 8,
+   "kind": "step",
+   "stepId": "noc",
+   "stepType": "automated",
+   "stepName": {
+    "ar": "عدم ممانعة البلدية",
+    "en": "Municipality NOC"
+   },
+   "branch": "noc",
+   "visit": 1,
+   "enteredAt": "2026-12-10T09:00:00+04:00",
+   "completedAt": "2026-12-10T09:00:00+04:00",
+   "status": "inspection",
+   "outcomeId": "issued",
+   "outcomeLabel": {
+    "ar": "صادر",
+    "en": "Issued"
+   },
+   "outcomeAssumed": true,
+   "assignee": {
+    "kind": "system",
+    "id": "system",
+    "name": "System",
+    "teamId": null,
+    "strategyId": "asgSystem",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.system",
+     "args": {},
+     "text": "Automated step handled by the system."
+    },
+    {
+     "code": "outcome.assumed",
+     "args": {
+      "visit": "1",
+      "outcome": "Issued"
+     },
+     "text": "No outcome chosen for visit 1; assumed Issued."
+    },
+    {
+     "code": "automated.ran",
+     "args": {
+      "count": "1"
+     },
+     "text": "Ran 1 automated action(s)."
+    }
+   ],
+   "rules": [],
+   "actions": [
+    {
+     "actionId": "requestNoc",
+     "name": "Request municipality NOC",
+     "type": "callApi",
+     "trigger": "automated",
+     "skipped": false,
+     "detail": null
+    }
+   ],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t11",
+     "toStepId": "join"
+    }
+   ]
+  },
+  {
+   "seq": 9,
+   "kind": "cancel",
+   "stepId": "join",
+   "stepType": "parallelJoin",
+   "stepName": {
+    "ar": "دمج",
+    "en": "Join · all"
+   },
+   "branch": "noc",
+   "visit": 0,
+   "enteredAt": "2026-12-10T09:00:00+04:00",
+   "completedAt": "2026-12-10T09:00:00+04:00",
+   "status": null,
+   "outcomeId": null,
+   "outcomeLabel": null,
+   "outcomeAssumed": false,
+   "assignee": null,
+   "reasons": [
+    {
+     "code": "parallel.cancelled",
+     "args": {
+      "why": "another branch looped back"
+     },
+     "text": "Branch cancelled: another branch looped back."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": []
+  },
+  {
+   "seq": 10,
+   "kind": "step",
+   "stepId": "review",
+   "stepType": "task",
+   "stepName": {
+    "ar": "المراجعة",
+    "en": "Review"
+   },
+   "branch": null,
+   "visit": 3,
+   "enteredAt": "2026-12-11T09:00:00+04:00",
+   "completedAt": "2026-12-14T09:00:00+04:00",
+   "status": "underReview",
+   "outcomeId": "recommend",
+   "outcomeLabel": {
+    "ar": "توصية",
+    "en": "Recommend"
+   },
+   "outcomeAssumed": true,
+   "assignee": {
+    "kind": "user",
+    "id": "uOmar",
+    "name": "Omar Saleh",
+    "teamId": "teamReviewersNorth",
+    "strategyId": "asgNorthRoundRobin",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.sticky",
+     "args": {
+      "user": "Omar Saleh"
+     },
+     "text": "Back to Omar Saleh, who handled this step before."
+    },
+    {
+     "code": "outcome.assumed",
+     "args": {
+      "visit": "3",
+      "outcome": "Recommend"
+     },
+     "text": "No outcome chosen for visit 3; assumed Recommend."
+    },
+    {
+     "code": "sla.due",
+     "args": {
+      "policy": "Review",
+      "target": "P3D",
+      "due": "Wed 16 Dec 2026 09:00"
+     },
+     "text": "SLA Review (P3D): due Wed 16 Dec 2026 09:00."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": {
+    "policyId": "slaReview",
+    "name": "Review",
+    "target": "P3D",
+    "calendarId": "uaeGov",
+    "startedAt": "2026-12-11T09:00:00+04:00",
+    "dueAt": "2026-12-16T09:00:00+04:00",
+    "completedAt": "2026-12-14T09:00:00+04:00",
+    "breached": false,
+    "pausedMinutes": 0,
+    "usedPercent": 33.3
+   },
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t5",
+     "toStepId": "needsInspection"
+    }
+   ]
+  },
+  {
+   "seq": 11,
+   "kind": "step",
+   "stepId": "needsInspection",
+   "stepType": "decision",
+   "stepName": {
+    "ar": "هل يلزم تفتيش؟",
+    "en": "Needs inspection?"
+   },
+   "branch": null,
+   "visit": 2,
+   "enteredAt": "2026-12-14T09:00:00+04:00",
+   "completedAt": "2026-12-14T09:00:00+04:00",
+   "status": "underReview",
+   "outcomeId": null,
+   "outcomeLabel": null,
+   "outcomeAssumed": false,
+   "assignee": null,
+   "reasons": [
+    {
+     "code": "decision.matched",
+     "args": {
+      "rule": "t6 (Yes)",
+      "to": "Split"
+     },
+     "text": "Rule t6 (Yes) matched → Split."
+    }
+   ],
+   "rules": [
+    {
+     "source": "transition",
+     "id": "t6",
+     "label": {
+      "en": "Yes"
+     },
+     "matched": true,
+     "trace": {
+      "op": "or",
+      "result": true,
+      "left": null,
+      "operator": null,
+      "actual": null,
+      "expected": null,
+      "rightRef": null,
+      "expression": null,
+      "description": null,
+      "error": null,
+      "children": [
+       {
+        "op": "compare",
+        "result": true,
+        "left": "var.needsInspection",
+        "operator": "eq",
+        "actual": true,
+        "expected": true,
+        "rightRef": null,
+        "expression": null,
+        "description": null,
+        "error": null,
+        "children": null,
+        "text": "var.needsInspection (true) eq true → true"
+       },
+       {
+        "op": "and",
+        "result": true,
+        "left": null,
+        "operator": null,
+        "actual": null,
+        "expected": null,
+        "rightRef": null,
+        "expression": null,
+        "description": null,
+        "error": null,
+        "children": [
+         {
+          "op": "compare",
+          "result": true,
+          "left": "var.region",
+          "operator": "eq",
+          "actual": "North",
+          "expected": "North",
+          "rightRef": null,
+          "expression": null,
+          "description": null,
+          "error": null,
+          "children": null,
+          "text": "var.region (North) eq North → true"
+         },
+         {
+          "op": "compare",
+          "result": true,
+          "left": "form.renewalPeriodYears",
+          "operator": "ge",
+          "actual": 3,
+          "expected": 3,
+          "rightRef": null,
+          "expression": null,
+          "description": null,
+          "error": null,
+          "children": null,
+          "text": "form.renewalPeriodYears (3) ge 3 → true"
+         }
+        ],
+        "text": "and(2) → true"
+       }
+      ],
+      "text": "or(2) → true"
+     }
+    }
+   ],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t6",
+     "toStepId": "split"
+    }
+   ]
+  },
+  {
+   "seq": 12,
+   "kind": "step",
+   "stepId": "split",
+   "stepType": "parallelSplit",
+   "stepName": {
+    "ar": "تفرع",
+    "en": "Split"
+   },
+   "branch": null,
+   "visit": 2,
+   "enteredAt": "2026-12-14T09:00:00+04:00",
+   "completedAt": "2026-12-14T09:00:00+04:00",
+   "status": "inspection",
+   "outcomeId": null,
+   "outcomeLabel": null,
+   "outcomeAssumed": false,
+   "assignee": null,
+   "reasons": [
+    {
+     "code": "split.branches",
+     "args": {
+      "count": "2",
+      "steps": "Site inspection, Municipality NOC"
+     },
+     "text": "Split into 2 parallel branches: Site inspection, Municipality NOC."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t8",
+     "toStepId": "inspection"
+    },
+    {
+     "transitionId": "t9",
+     "toStepId": "noc"
+    }
+   ]
+  },
+  {
+   "seq": 13,
+   "kind": "step",
+   "stepId": "inspection",
+   "stepType": "task",
+   "stepName": {
+    "ar": "التفتيش الميداني",
+    "en": "Site inspection"
+   },
+   "branch": "inspection",
+   "visit": 2,
+   "enteredAt": "2026-12-14T09:00:00+04:00",
+   "completedAt": "2026-12-15T09:00:00+04:00",
+   "status": "inspection",
+   "outcomeId": "pass",
+   "outcomeLabel": {
+    "ar": "ناجح",
+    "en": "Pass"
+   },
+   "outcomeAssumed": true,
+   "assignee": {
+    "kind": "user",
+    "id": "uRami",
+    "name": "Rami Haddad",
+    "teamId": "teamInspectors",
+    "strategyId": "asgInspectorsLeastLoaded",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.sticky",
+     "args": {
+      "user": "Rami Haddad"
+     },
+     "text": "Back to Rami Haddad, who handled this step before."
+    },
+    {
+     "code": "outcome.assumed",
+     "args": {
+      "visit": "2",
+      "outcome": "Pass"
+     },
+     "text": "No outcome chosen for visit 2; assumed Pass."
+    },
+    {
+     "code": "sla.due",
+     "args": {
+      "policy": "Inspection",
+      "target": "P5D",
+      "due": "Mon 21 Dec 2026 09:00"
+     },
+     "text": "SLA Inspection (P5D): due Mon 21 Dec 2026 09:00."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": {
+    "policyId": "slaInspection",
+    "name": "Inspection",
+    "target": "P5D",
+    "calendarId": "uaeGov",
+    "startedAt": "2026-12-14T09:00:00+04:00",
+    "dueAt": "2026-12-21T09:00:00+04:00",
+    "completedAt": "2026-12-15T09:00:00+04:00",
+    "breached": false,
+    "pausedMinutes": 0,
+    "usedPercent": 20
+   },
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t10",
+     "toStepId": "join"
+    }
+   ]
+  },
+  {
+   "seq": 14,
+   "kind": "step",
+   "stepId": "noc",
+   "stepType": "automated",
+   "stepName": {
+    "ar": "عدم ممانعة البلدية",
+    "en": "Municipality NOC"
+   },
+   "branch": "noc",
+   "visit": 2,
+   "enteredAt": "2026-12-14T09:00:00+04:00",
+   "completedAt": "2026-12-14T09:00:00+04:00",
+   "status": "inspection",
+   "outcomeId": "issued",
+   "outcomeLabel": {
+    "ar": "صادر",
+    "en": "Issued"
+   },
+   "outcomeAssumed": true,
+   "assignee": {
+    "kind": "system",
+    "id": "system",
+    "name": "System",
+    "teamId": null,
+    "strategyId": "asgSystem",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.system",
+     "args": {},
+     "text": "Automated step handled by the system."
+    },
+    {
+     "code": "outcome.assumed",
+     "args": {
+      "visit": "2",
+      "outcome": "Issued"
+     },
+     "text": "No outcome chosen for visit 2; assumed Issued."
+    },
+    {
+     "code": "automated.ran",
+     "args": {
+      "count": "1"
+     },
+     "text": "Ran 1 automated action(s)."
+    }
+   ],
+   "rules": [],
+   "actions": [
+    {
+     "actionId": "requestNoc",
+     "name": "Request municipality NOC",
+     "type": "callApi",
+     "trigger": "automated",
+     "skipped": false,
+     "detail": null
+    }
+   ],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t11",
+     "toStepId": "join"
+    }
+   ]
+  },
+  {
+   "seq": 15,
+   "kind": "step",
+   "stepId": "join",
+   "stepType": "parallelJoin",
+   "stepName": {
+    "ar": "دمج",
+    "en": "Join · all"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-15T09:00:00+04:00",
+   "completedAt": "2026-12-15T09:00:00+04:00",
+   "status": null,
+   "outcomeId": null,
+   "outcomeLabel": null,
+   "outcomeAssumed": false,
+   "assignee": null,
+   "reasons": [
+    {
+     "code": "join.released",
+     "args": {
+      "mode": "all",
+      "arrived": "2",
+      "expected": "2"
+     },
+     "text": "Join (all): 2 of 2 branches arrived → continue."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t12",
+     "toStepId": "approve"
+    }
+   ]
+  },
+  {
+   "seq": 16,
+   "kind": "step",
+   "stepId": "approve",
+   "stepType": "approval",
+   "stepName": {
+    "ar": "الاعتماد",
+    "en": "Approve"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-15T09:00:00+04:00",
+   "completedAt": "2026-12-17T09:00:00+04:00",
+   "status": "pendingApproval",
+   "outcomeId": "approved",
+   "outcomeLabel": {
+    "ar": "اعتماد",
+    "en": "Approve"
+   },
+   "outcomeAssumed": true,
+   "assignee": {
+    "kind": "user",
+    "id": "uKhalid",
+    "name": "Khalid Al Mansoori",
+    "teamId": null,
+    "strategyId": "asgDirector",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "outcome.assumed",
+     "args": {
+      "visit": "1",
+      "outcome": "Approve"
+     },
+     "text": "No outcome chosen for visit 1; assumed Approve."
+    },
+    {
+     "code": "approval.levelIncluded",
+     "args": {
+      "level": "Director"
+     },
+     "text": "Level Director required: its condition is met."
+    },
+    {
+     "code": "assign.teamQueue",
+     "args": {
+      "queue": "Licensing managers"
+     },
+     "text": "Placed in the Licensing managers queue; the first member to claim it owns it."
+    },
+    {
+     "code": "approval.levelDecision",
+     "args": {
+      "level": "Licensing manager",
+      "user": "Licensing managers",
+      "decision": "approve"
+     },
+     "text": "Level Licensing manager: Licensing managers → approve."
+    },
+    {
+     "code": "assign.specificUser",
+     "args": {
+      "user": "Khalid Al Mansoori"
+     },
+     "text": "Specific user Khalid Al Mansoori."
+    },
+    {
+     "code": "approval.levelDecision",
+     "args": {
+      "level": "Director",
+      "user": "Khalid Al Mansoori",
+      "decision": "approve"
+     },
+     "text": "Level Director: Khalid Al Mansoori → approve."
+    },
+    {
+     "code": "sla.due",
+     "args": {
+      "policy": "Approval",
+      "target": "P2D",
+      "due": "Thu 17 Dec 2026 09:00"
+     },
+     "text": "SLA Approval (P2D): due Thu 17 Dec 2026 09:00."
+    }
+   ],
+   "rules": [
+    {
+     "source": "level",
+     "id": "l2",
+     "label": {
+      "ar": "المدير",
+      "en": "Director"
+     },
+     "matched": true,
+     "trace": {
+      "op": "compare",
+      "result": true,
+      "left": "var.totalFee",
+      "operator": "gt",
+      "actual": 5260,
+      "expected": 3000,
+      "rightRef": null,
+      "expression": null,
+      "description": null,
+      "error": null,
+      "children": null,
+      "text": "var.totalFee (5260) gt 3000 → true"
+     }
+    }
+   ],
+   "actions": [],
+   "sla": {
+    "policyId": "slaApproval",
+    "name": "Approval",
+    "target": "P2D",
+    "calendarId": "uaeGov",
+    "startedAt": "2026-12-15T09:00:00+04:00",
+    "dueAt": "2026-12-17T09:00:00+04:00",
+    "completedAt": "2026-12-17T09:00:00+04:00",
+    "breached": false,
+    "pausedMinutes": 0,
+    "usedPercent": 100
+   },
+   "approval": [
+    {
+     "levelId": "l1",
+     "name": {
+      "ar": "مدير الترخيص",
+      "en": "Licensing manager"
+     },
+     "included": true,
+     "when": null,
+     "assignee": {
+      "kind": "queue",
+      "id": "teamLicensingManagers",
+      "name": "Licensing managers",
+      "teamId": "teamLicensingManagers",
+      "strategyId": "asgManagersQueue",
+      "delegatedFromUserId": null
+     },
+     "decision": "approve",
+     "votes": null,
+     "decidedAt": "2026-12-16T09:00:00+04:00"
+    },
+    {
+     "levelId": "l2",
+     "name": {
+      "ar": "المدير",
+      "en": "Director"
+     },
+     "included": true,
+     "when": {
+      "op": "compare",
+      "result": true,
+      "left": "var.totalFee",
+      "operator": "gt",
+      "actual": 5260,
+      "expected": 3000,
+      "rightRef": null,
+      "expression": null,
+      "description": null,
+      "error": null,
+      "children": null,
+      "text": "var.totalFee (5260) gt 3000 → true"
+     },
+     "assignee": {
+      "kind": "user",
+      "id": "uKhalid",
+      "name": "Khalid Al Mansoori",
+      "teamId": null,
+      "strategyId": "asgDirector",
+      "delegatedFromUserId": null
+     },
+     "decision": "approve",
+     "votes": null,
+     "decidedAt": "2026-12-17T09:00:00+04:00"
+    }
+   ],
+   "next": [
+    {
+     "transitionId": "t13",
+     "toStepId": "pay"
+    }
+   ]
+  },
+  {
+   "seq": 17,
+   "kind": "step",
+   "stepId": "pay",
+   "stepType": "payment",
+   "stepName": {
+    "ar": "دفع الرسوم",
+    "en": "Pay fees"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-17T09:00:00+04:00",
+   "completedAt": "2026-12-18T09:00:00+04:00",
+   "status": "pendingPayment",
+   "outcomeId": "paid",
+   "outcomeLabel": {
+    "ar": "مدفوع",
+    "en": "Paid"
+   },
+   "outcomeAssumed": true,
+   "assignee": {
+    "kind": "applicant",
+    "id": "applicant",
+    "name": "Mariam Haddad",
+    "teamId": null,
+    "strategyId": "asgSubmitter",
+    "delegatedFromUserId": null
+   },
+   "reasons": [
+    {
+     "code": "assign.submitter",
+     "args": {
+      "who": "Mariam Haddad"
+     },
+     "text": "Assigned to the applicant who submitted (Mariam Haddad)."
+    },
+    {
+     "code": "outcome.assumed",
+     "args": {
+      "visit": "1",
+      "outcome": "Paid"
+     },
+     "text": "No outcome chosen for visit 1; assumed Paid."
+    },
+    {
+     "code": "payment.invoice",
+     "args": {
+      "amount": "5,260",
+      "currency": "AED",
+      "fees": "Renewal fee 4,500 + High-risk activity surcharge 750 + Knowledge fee 10"
+     },
+     "text": "Invoice of 5,260 AED: Renewal fee 4,500 + High-risk activity surcharge 750 + Knowledge fee 10."
+    }
+   ],
+   "rules": [
+    {
+     "source": "fee",
+     "id": "highRiskSurcharge",
+     "label": {
+      "ar": "رسوم إضافية للنشاط عالي الخطورة",
+      "en": "High-risk activity surcharge"
+     },
+     "matched": true,
+     "trace": {
+      "op": "compare",
+      "result": true,
+      "left": "form.activity.riskLevel",
+      "operator": "eq",
+      "actual": "high",
+      "expected": "high",
+      "rightRef": null,
+      "expression": null,
+      "description": null,
+      "error": null,
+      "children": null,
+      "text": "form.activity.riskLevel (high) eq high → true"
+     }
+    }
+   ],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t14",
+     "toStepId": "issue"
+    }
+   ]
+  },
+  {
+   "seq": 18,
+   "kind": "step",
+   "stepId": "issue",
+   "stepType": "automated",
+   "stepName": {
+    "ar": "إصدار الشهادة",
+    "en": "Issue certificate"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-18T09:00:00+04:00",
+   "completedAt": "2026-12-18T09:00:00+04:00",
+   "status": "pendingPayment",
+   "outcomeId": "issued",
+   "outcomeLabel": {
+    "ar": "صادر",
+    "en": "Issued"
+   },
+   "outcomeAssumed": false,
+   "assignee": null,
+   "reasons": [
+    {
+     "code": "automated.ran",
+     "args": {
+      "count": "3"
+     },
+     "text": "Ran 3 automated action(s)."
+    }
+   ],
+   "rules": [],
+   "actions": [
+    {
+     "actionId": "extendExpiry",
+     "name": "extendExpiry",
+     "type": "updateField",
+     "trigger": "automated",
+     "skipped": false,
+     "detail": null
+    },
+    {
+     "actionId": "generateCertificate",
+     "name": "generateCertificate",
+     "type": "generateDocument",
+     "trigger": "automated",
+     "skipped": false,
+     "detail": null
+    },
+    {
+     "actionId": "notifyCompleted",
+     "name": "notifyCompleted",
+     "type": "notify",
+     "trigger": "automated",
+     "skipped": false,
+     "detail": null
+    }
+   ],
+   "sla": null,
+   "approval": null,
+   "next": [
+    {
+     "transitionId": "t15",
+     "toStepId": "completed"
+    }
+   ]
+  },
+  {
+   "seq": 19,
+   "kind": "end",
+   "stepId": "completed",
+   "stepType": "end",
+   "stepName": {
+    "ar": "مكتمل",
+    "en": "Completed"
+   },
+   "branch": null,
+   "visit": 1,
+   "enteredAt": "2026-12-18T09:00:00+04:00",
+   "completedAt": "2026-12-18T09:00:00+04:00",
+   "status": "completed",
+   "outcomeId": null,
+   "outcomeLabel": null,
+   "outcomeAssumed": false,
+   "assignee": null,
+   "reasons": [
+    {
+     "code": "case.ended",
+     "args": {
+      "result": "success"
+     },
+     "text": "Case closed: success."
+    }
+   ],
+   "rules": [],
+   "actions": [],
+   "sla": null,
+   "approval": null,
+   "next": []
+  }
+ ],
+ "path": {
+  "stepIds": [
+   "submit",
+   "review",
+   "info",
+   "needsInspection",
+   "split",
+   "inspection",
+   "noc",
+   "join",
+   "approve",
+   "pay",
+   "issue",
+   "completed"
+  ],
+  "transitionIds": [
+   "t1",
+   "t2",
+   "t3",
+   "t5",
+   "t6",
+   "t8",
+   "t9",
+   "t11",
+   "t10b",
+   "t10",
+   "t12",
+   "t13",
+   "t14",
+   "t15"
+  ]
+ },
+ "variables": {
+  "totalFee": 5260,
+  "needsInspection": true,
+  "region": "North"
+ },
+ "fees": [
+  {
+   "feeId": "renewalFee",
+   "name": {
+    "ar": "رسوم التجديد",
+    "en": "Renewal fee"
+   },
+   "applies": true,
+   "amount": 4500,
+   "vat": 0,
+   "currency": "AED",
+   "when": null,
+   "error": null
+  },
+  {
+   "feeId": "highRiskSurcharge",
+   "name": {
+    "ar": "رسوم إضافية للنشاط عالي الخطورة",
+    "en": "High-risk activity surcharge"
+   },
+   "applies": true,
+   "amount": 750,
+   "vat": 0,
+   "currency": "AED",
+   "when": {
+    "op": "compare",
+    "result": true,
+    "left": "form.activity.riskLevel",
+    "operator": "eq",
+    "actual": "high",
+    "expected": "high",
+    "rightRef": null,
+    "expression": null,
+    "description": null,
+    "error": null,
+    "children": null,
+    "text": "form.activity.riskLevel (high) eq high → true"
+   },
+   "error": null
+  },
+  {
+   "feeId": "knowledgeFee",
+   "name": {
+    "ar": "رسوم المعرفة",
+    "en": "Knowledge fee"
+   },
+   "applies": true,
+   "amount": 10,
+   "vat": 0,
+   "currency": "AED",
+   "when": null,
+   "error": null
+  }
+ ],
+ "totalFee": 5260,
+ "currency": "AED",
+ "serviceSla": {
+  "policyId": "slaEndToEnd",
+  "name": "End to end",
+  "target": "P10D",
+  "calendarId": "uaeGov",
+  "startedAt": "2026-12-07T09:00:00+04:00",
+  "dueAt": "2026-12-23T09:00:00+04:00",
+  "completedAt": "2026-12-18T09:00:00+04:00",
+  "breached": false,
+  "pausedMinutes": 960,
+  "usedPercent": 70
+ },
+ "warnings": []
+}

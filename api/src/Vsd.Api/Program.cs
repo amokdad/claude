@@ -30,6 +30,7 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok", version = typeof
 app.MapServiceEndpoints();
 app.MapDefinitionEndpoints();
 app.MapDataverseEndpoints();
+app.MapSimulationEndpoints();
 
 app.Run();
 
