@@ -10,6 +10,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddVsdPersistence(builder.Configuration);
 builder.Services.AddVsdDataverse(builder.Configuration);
+builder.Services.AddDataverseSettings(builder.Configuration, builder.Environment);
 builder.Services.AddVsdCompiler();
 
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"];
@@ -30,6 +31,7 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok", version = typeof
 app.MapServiceEndpoints();
 app.MapDefinitionEndpoints();
 app.MapDataverseEndpoints();
+app.MapDataverseSettingsEndpoints();
 app.MapSimulationEndpoints();
 
 app.Run();

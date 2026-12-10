@@ -8,6 +8,7 @@ import { DataPage } from '@/features/data/DataPage';
 import { SimulatePage } from '@/features/simulate/SimulatePage';
 import { VersionsPage } from '@/features/versions/VersionsPage';
 import { DeployPage } from '@/features/deploy/DeployPage';
+import { SettingsPage } from '@/features/settings/SettingsPage';
 
 /** One route per mockup tab. Each feature folder owns its page and any nested routes. */
 export const routes: RouteObject[] = [
@@ -24,6 +25,7 @@ export const routes: RouteObject[] = [
       { path: 'simulate/*', element: <SimulatePage /> },
       { path: 'versions/*', element: <VersionsPage /> },
       { path: 'deploy/*', element: <DeployPage /> },
+      { path: 'settings/*', element: <SettingsPage /> },
       { path: '*', element: <Navigate to="/journey" replace /> },
     ],
   },
