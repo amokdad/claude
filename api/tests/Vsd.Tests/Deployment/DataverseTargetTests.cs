@@ -1,6 +1,7 @@
 using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Query;
 using Microsoft.Xrm.Sdk.Metadata;
 using Vsd.Compiler;
 using Vsd.Compiler.Components;
@@ -143,6 +144,83 @@ public class DataverseTargetTests
 
         Assert.Contains(exec.Sent, r => r is RetrieveRelationshipRequest);
         Assert.DoesNotContain(exec.Sent, r => r is CreateOneToManyRequest);
+    }
+
+    /// <summary>A small in-memory Dataverse: metadata and rows exist once created, and creating them twice fails.</summary>
+    private sealed class FakeEnvironment : IDataverseRequestExecutor
+    {
+        private readonly HashSet<string> _metadata = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<Entity> _rows = [new Entity("publisher", Guid.NewGuid()) { ["customizationprefix"] = "vsd" }];
+        public List<OrganizationRequest> Sent { get; } = [];
+
+        public Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct)
+        {
+            Sent.Add(request);
+            OrganizationResponse response = request switch
+            {
+                CreateEntityRequest e => Add("table:" + e.Entity.LogicalName),
+                CreateAttributeRequest a => Add($"column:{a.EntityName}.{a.Attribute.LogicalName}"),
+                CreateOptionSetRequest o => Add("choice:" + o.OptionSet.Name),
+                CreateOneToManyRequest r => Add("relationship:" + r.OneToManyRelationship.SchemaName),
+                CreateManyToManyRequest m => Add("relationship:" + m.ManyToManyRelationship.SchemaName),
+                RetrieveEntityRequest e => Get("table:" + e.LogicalName, "EntityMetadata", new EntityMetadata()),
+                RetrieveAttributeRequest a => Get($"column:{a.EntityLogicalName}.{a.LogicalName}", "AttributeMetadata", new StringAttributeMetadata()),
+                RetrieveOptionSetRequest o => Get("choice:" + o.Name, "OptionSetMetadata", new OptionSetMetadata()),
+                RetrieveRelationshipRequest r => Get("relationship:" + r.Name, "RelationshipMetadata", new OneToManyRelationshipMetadata()),
+                CreateRequest c => AddRow(c.Target),
+                RetrieveMultipleRequest q => Query((QueryExpression)q.Query),
+                _ => new OrganizationResponse(),
+            };
+            return Task.FromResult(response);
+        }
+
+        private OrganizationResponse Add(string key) =>
+            _metadata.Add(key) ? new OrganizationResponse() : throw new InvalidOperationException($"{key} is not unique");
+
+        private OrganizationResponse Get(string key, string result, object metadata) =>
+            _metadata.Contains(key) ? new OrganizationResponse { Results = { [result] = metadata } } : throw new InvalidOperationException($"{key} not found");
+
+        private OrganizationResponse AddRow(Entity row)
+        {
+            if (row.Id == Guid.Empty) row.Id = Guid.NewGuid();
+            _rows.Add(row);
+            return new CreateResponse { Results = { ["id"] = row.Id } };
+        }
+
+        private RetrieveMultipleResponse Query(QueryExpression q)
+        {
+            var hits = _rows.Where(r => r.LogicalName == q.EntityName && q.Criteria.Conditions.All(c =>
+                c.Operator != ConditionOperator.Equal || Equals(r.GetAttributeValue<object>(c.AttributeName)?.ToString(), c.Values.FirstOrDefault()?.ToString())));
+            return new RetrieveMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection(hits.ToList()) } };
+        }
+    }
+
+    [Fact]
+    public async Task Deploying_the_same_plan_twice_creates_nothing_the_second_time()
+    {
+        var env = new FakeEnvironment();
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => env);
+        var desired = Components();
+        // Worst case: the second run plans everything as new again (nothing was recorded, nothing read back).
+        var plan = DeploymentPlanner.Plan("svc", "1.2.0", "Dataverse", desired, [], LiveState.Unknown);
+        var byId = desired.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First());
+
+        async Task RunAsync()
+        {
+            await target.BeginAsync(Env, desired, default);
+            foreach (var change in DeploymentPlanner.ApplyOrder(plan, desired).Where(c => ((IDeploymentTarget)target).CanApply(c.Kind)))
+                await target.ApplyAsync(Env, change, byId.GetValueOrDefault(change.Id), default);
+        }
+
+        await RunAsync();
+        Assert.Contains(env.Sent, r => r is CreateEntityRequest);
+        Assert.Contains(env.Sent, r => r is CreateOneToManyRequest);
+        var firstRun = env.Sent.Count;
+
+        await RunAsync(); // must not throw "is not unique"
+        var second = env.Sent.Skip(firstRun).ToList();
+        Assert.DoesNotContain(second, r => r is CreateEntityRequest or CreateAttributeRequest or CreateOptionSetRequest
+            or CreateOneToManyRequest or CreateManyToManyRequest or CreateRequest);
     }
 
     [Fact]

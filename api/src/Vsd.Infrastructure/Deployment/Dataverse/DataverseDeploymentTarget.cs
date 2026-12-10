@@ -160,11 +160,11 @@ public sealed class DataverseDeploymentTarget(
     /// </summary>
     private async Task ExecuteMetadataAsync(OrganizationRequest request, CancellationToken ct)
     {
-        if (RelationshipName(request) is { } relationship && await RelationshipExistsAsync(relationship, ct))
+        if (Probe(request) is { } existing && await ExistsAsync(existing, ct))
         {
-            // The live state does not read relationships, so one made by an earlier, interrupted deploy is planned
-            // again; creating it twice fails ("NavigationPropertyName ... is not unique"). Keep the existing one.
-            Progress?.Invoke($"Relationship {relationship} already exists; kept as is.");
+            // Every create is safe to run again: an earlier, interrupted deploy may have made the component (the live
+            // state does not read relationships at all), and creating it twice fails ("... is not unique").
+            await Progress($"{CreatedName(request)} already exists; kept as is.");
             return;
         }
 
@@ -202,23 +202,27 @@ public sealed class DataverseDeploymentTarget(
         return false;
     }
 
-    internal static string? RelationshipName(OrganizationRequest request) => request switch
+    internal static string CreatedName(OrganizationRequest request) => request switch
     {
-        CreateOneToManyRequest r => r.OneToManyRelationship.SchemaName,
-        CreateManyToManyRequest m => m.ManyToManyRelationship.SchemaName,
-        _ => null,
+        CreateEntityRequest e => $"Table {e.Entity.LogicalName}",
+        CreateAttributeRequest a => $"Column {a.EntityName}.{a.Attribute.LogicalName}",
+        CreateOptionSetRequest o => $"Choice {o.OptionSet.Name}",
+        CreateOneToManyRequest r => $"Relationship {r.OneToManyRelationship.SchemaName}",
+        CreateManyToManyRequest m => $"Relationship {m.ManyToManyRelationship.SchemaName}",
+        _ => request.RequestName,
     };
 
-    private async Task<bool> RelationshipExistsAsync(string name, CancellationToken ct)
+    /// <summary>True when a metadata read returns the component; a not-found fault (or any read error) means create it.</summary>
+    private async Task<bool> ExistsAsync(OrganizationRequest probe, CancellationToken ct)
     {
         try
         {
-            var response = await Executor.ExecuteAsync(new RetrieveRelationshipRequest { Name = name }, ct);
-            return response.Results.TryGetValue("RelationshipMetadata", out var metadata) && metadata is not null;
+            var response = await Executor.ExecuteAsync(probe, ct);
+            return response.Results.Values.Any(v => v is not null);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return false; // not found (or not readable): create it as planned
+            return false;
         }
     }
 
