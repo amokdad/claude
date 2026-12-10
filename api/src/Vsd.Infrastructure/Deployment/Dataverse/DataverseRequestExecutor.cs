@@ -22,20 +22,20 @@ public interface IDataverseRequestExecutorFactory
     IDataverseRequestExecutor? For(string? environment);
 }
 
-public sealed class ServiceClientExecutorFactory(IOptions<DataverseOptions> options) : IDataverseRequestExecutorFactory, IDisposable
+public sealed class ServiceClientExecutorFactory(IOptions<DataverseOptions> options, IDataverseEnvironments environments) : IDataverseRequestExecutorFactory, IDisposable
 {
-    private readonly ConcurrentDictionary<string, ServiceClientRequestExecutor> _executors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ServiceClientRequestExecutor> _executors = new(StringComparer.Ordinal);
 
     public IDataverseRequestExecutor? For(string? environment)
     {
         var o = options.Value;
-        var name = environment ?? o.DefaultEnvironment ?? DataverseEnvironments.LegacyName;
-        DataverseEnvironmentOptions? env = o.Environments.TryGetValue(name, out var e) ? e
-            : string.Equals(name, DataverseEnvironments.LegacyName, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(o.ConnectionString)
-                ? new DataverseEnvironmentOptions { ConnectionString = o.ConnectionString }
-                : null;
+        var name = environment ?? o.DefaultEnvironment ?? environments.DefaultName ?? DataverseEnvironments.LegacyName;
+        // Includes environments saved from the Settings screen, so edits apply without a restart.
+        var env = environments.GetOptions(name);
         if (env is null || env.IsSample || !env.IsConfigured) return null;
-        return _executors.GetOrAdd(name, _ => new ServiceClientRequestExecutor(env.BuildConnectionString()));
+        var cs = env.BuildConnectionString();
+        // Keyed by name + settings, so an edited environment gets a fresh client.
+        return _executors.GetOrAdd($"{name}\n{cs}", _ => new ServiceClientRequestExecutor(cs));
     }
 
     public void Dispose()

@@ -9,18 +9,15 @@ public static class DependencyInjection
     {
         var section = config.GetSection(DataverseOptions.SectionName);
         services.Configure<DataverseOptions>(o => Bind(section, o));
-        services.AddSingleton<IDataverseEnvironments, DataverseEnvironments>();
+        services.AddSingleton(sp => new DataverseEnvironments(
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DataverseOptions>>(), sp.GetService<IDataverseSettingsStore>()));
+        services.AddSingleton<IDataverseEnvironments>(sp => sp.GetRequiredService<DataverseEnvironments>());
         services.AddSingleton<ICatalogStore, InMemoryCatalogStore>();
 
         // Back-compat: the plain IDataverseConnector is the default *real* environment (never the sample),
-        // so "configured" keeps meaning "a real Dataverse is reachable".
-        services.AddSingleton<IDataverseConnector>(sp =>
-        {
-            var envs = sp.GetRequiredService<IDataverseEnvironments>();
-            var real = envs.List().FirstOrDefault(e => e.Kind != DataverseEnvironmentOptions.SampleKind && e.IsConfigured && e.IsDefault)
-                ?? envs.List().FirstOrDefault(e => e.Kind != DataverseEnvironmentOptions.SampleKind && e.IsConfigured);
-            return (real is null ? null : envs.Get(real.Name)) ?? new DataverseConnector(null);
-        });
+        // so "configured" keeps meaning "a real Dataverse is reachable". Resolved on every call, so
+        // environments saved from the Settings screen are picked up without a restart.
+        services.AddSingleton<IDataverseConnector>(sp => new DefaultEnvironmentConnector(sp.GetRequiredService<IDataverseEnvironments>()));
         return services;
     }
 

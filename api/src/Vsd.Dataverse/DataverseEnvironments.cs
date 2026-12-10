@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 namespace Vsd.Dataverse;
 
 /// <summary>Public view of a configured environment. Never contains secrets.</summary>
+/// <param name="Source">"config" (appsettings / user-secrets / env vars, read-only in the UI), "settings" (saved from the UI) or "sample".</param>
 public sealed record DataverseEnvironmentInfo(
     string Name,
     string DisplayName,
@@ -12,7 +13,8 @@ public sealed record DataverseEnvironmentInfo(
     string? Url,
     string AuthType,
     bool IsConfigured,
-    bool IsDefault);
+    bool IsDefault,
+    string Source = "config");
 
 /// <summary>Configured environments and one connector per environment (created on first use).</summary>
 public interface IDataverseEnvironments
@@ -24,52 +26,119 @@ public interface IDataverseEnvironments
 
     /// <summary>Returns the connector, or null when the environment is unknown.</summary>
     IDataverseConnector? Get(string name);
+
+    /// <summary>Connection settings (with secrets) for one environment. Never return these from the API.</summary>
+    DataverseEnvironmentOptions? GetOptions(string name);
 }
 
+/// <summary>
+/// Merges environments from configuration with the ones saved in the Settings screen
+/// (<see cref="IDataverseSettingsStore"/>). Configuration wins on a name clash. When the saved set changes the
+/// connectors are rebuilt, so the app picks them up without a restart.
+/// </summary>
 public sealed class DataverseEnvironments : IDataverseEnvironments, IDisposable
 {
     public const string SampleName = "sample";
     public const string LegacyName = "default";
+    public const string ConfigSource = "config", SettingsSource = "settings", SampleSource = "sample";
 
-    private readonly Dictionary<string, DataverseEnvironmentOptions> _envs;
+    private sealed record Entry(DataverseEnvironmentOptions Options, string Source);
+
+    private readonly DataverseOptions _options;
+    private readonly Dictionary<string, Entry> _configured;
+    private readonly IDataverseSettingsStore? _store;
     private readonly ConcurrentDictionary<string, IDataverseConnector> _connectors = new(StringComparer.OrdinalIgnoreCase);
+    private volatile Dictionary<string, Entry> _envs;
 
-    public DataverseEnvironments(IOptions<DataverseOptions> options)
+    public DataverseEnvironments(IOptions<DataverseOptions> options) : this(options, null) { }
+
+    public DataverseEnvironments(IOptions<DataverseOptions> options, IDataverseSettingsStore? store)
     {
-        var o = options.Value;
-        _envs = new Dictionary<string, DataverseEnvironmentOptions>(o.Environments, StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrWhiteSpace(o.ConnectionString) && !_envs.ContainsKey(LegacyName))
-            _envs[LegacyName] = new DataverseEnvironmentOptions { DisplayName = "Default", ConnectionString = o.ConnectionString };
-        if (o.EnableSampleEnvironment && !_envs.ContainsKey(SampleName))
-            _envs[SampleName] = new DataverseEnvironmentOptions { DisplayName = "Sample (offline)", Kind = DataverseEnvironmentOptions.SampleKind, Stage = "dev" };
+        _options = options.Value;
+        _store = store;
+        _configured = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in _options.Environments) _configured[k] = new Entry(v, v.IsSample ? SampleSource : ConfigSource);
+        if (!string.IsNullOrWhiteSpace(_options.ConnectionString) && !_configured.ContainsKey(LegacyName))
+            _configured[LegacyName] = new Entry(new DataverseEnvironmentOptions { DisplayName = "Default", ConnectionString = _options.ConnectionString }, ConfigSource);
+        if (_options.EnableSampleEnvironment && !_configured.ContainsKey(SampleName))
+            _configured[SampleName] = new Entry(new DataverseEnvironmentOptions { DisplayName = "Sample (offline)", Kind = DataverseEnvironmentOptions.SampleKind, Stage = "dev" }, SampleSource);
 
-        DefaultName =
-            (o.DefaultEnvironment is { } d && _envs.ContainsKey(d) ? d : null)
-            ?? _envs.Where(e => !e.Value.IsSample && e.Value.IsConfigured).Select(e => e.Key).OrderBy(k => k).FirstOrDefault()
-            ?? (_envs.ContainsKey(SampleName) ? SampleName : null);
+        _envs = Build();
+        if (_store is not null) _store.Changed += Reload;
     }
 
-    public string? DefaultName { get; }
+    /// <summary>True when a name is defined in configuration (and so cannot be saved from the UI).</summary>
+    public bool IsConfigName(string name) => _configured.ContainsKey(name);
 
-    public IReadOnlyList<DataverseEnvironmentInfo> List() =>
-        _envs.OrderBy(e => e.Value.IsSample).ThenBy(e => e.Key)
+    public string? DefaultName
+    {
+        get
+        {
+            var envs = _envs;
+            return (_options.DefaultEnvironment is { } d && envs.ContainsKey(d) ? d : null)
+                ?? envs.Where(e => !e.Value.Options.IsSample && e.Value.Options.IsConfigured).Select(e => e.Key).OrderBy(k => k, StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+                ?? (envs.ContainsKey(SampleName) ? SampleName : null);
+        }
+    }
+
+    public IReadOnlyList<DataverseEnvironmentInfo> List()
+    {
+        var envs = _envs;
+        var def = DefaultName;
+        return envs.OrderBy(e => e.Value.Options.IsSample).ThenBy(e => e.Key, StringComparer.OrdinalIgnoreCase)
             .Select(e => new DataverseEnvironmentInfo(
                 e.Key,
-                e.Value.DisplayName ?? e.Key,
-                e.Value.IsSample ? DataverseEnvironmentOptions.SampleKind : "dataverse",
-                e.Value.Stage,
-                e.Value.IsSample ? null : e.Value.Url ?? UrlFromConnectionString(e.Value.ConnectionString),
-                e.Value.AuthType,
-                e.Value.IsConfigured,
-                string.Equals(e.Key, DefaultName, StringComparison.OrdinalIgnoreCase)))
+                e.Value.Options.DisplayName ?? e.Key,
+                e.Value.Options.IsSample ? DataverseEnvironmentOptions.SampleKind : "dataverse",
+                e.Value.Options.Stage,
+                e.Value.Options.IsSample ? null : e.Value.Options.Url ?? UrlFromConnectionString(e.Value.Options.ConnectionString),
+                e.Value.Options.AuthType,
+                e.Value.Options.IsConfigured,
+                string.Equals(e.Key, def, StringComparison.OrdinalIgnoreCase),
+                e.Value.Source))
             .ToList();
+    }
+
+    public DataverseEnvironmentOptions? GetOptions(string name) => _envs.TryGetValue(name, out var e) ? e.Options : null;
 
     public IDataverseConnector? Get(string name) =>
         _envs.TryGetValue(name, out var env)
-            ? _connectors.GetOrAdd(name, _ => env.IsSample
+            ? _connectors.GetOrAdd(name, _ => env.Options.IsSample
                 ? new SampleDataverseConnector()
-                : new DataverseConnector(env.IsConfigured ? env.BuildConnectionString() : null))
+                : new DataverseConnector(env.Options.IsConfigured ? env.Options.BuildConnectionString() : null))
             : null;
+
+    private void Reload()
+    {
+        _envs = Build();
+        foreach (var key in _connectors.Keys.ToList())
+        {
+            if (_connectors.TryRemove(key, out var c) && c is IDisposable d)
+            {
+                try { d.Dispose(); } catch (Exception) { /* best effort */ }
+            }
+        }
+    }
+
+    private Dictionary<string, Entry> Build()
+    {
+        var envs = new Dictionary<string, Entry>(_configured, StringComparer.OrdinalIgnoreCase);
+        if (_store is null) return envs;
+        foreach (var s in _store.List())
+        {
+            if (envs.ContainsKey(s.Name)) continue;
+            envs[s.Name] = new Entry(new DataverseEnvironmentOptions
+            {
+                DisplayName = s.DisplayName,
+                Stage = s.Stage,
+                Url = s.Url,
+                TenantId = s.TenantId,
+                ClientId = s.ClientId,
+                ClientSecret = _store.GetSecret(s.Name),
+            }, SettingsSource);
+        }
+        return envs;
+    }
 
     internal static string? UrlFromConnectionString(string? cs) =>
         cs?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -80,6 +149,7 @@ public sealed class DataverseEnvironments : IDataverseEnvironments, IDisposable
 
     public void Dispose()
     {
+        if (_store is not null) _store.Changed -= Reload;
         foreach (var c in _connectors.Values.OfType<IDisposable>()) c.Dispose();
     }
 }
