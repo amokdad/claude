@@ -61,6 +61,16 @@ public class PlannerTests
     }
 
     [Fact]
+    public void Wider_live_column_not_deployed_by_us_is_kept()
+    {
+        var desired = Components();
+        var wider = Components(d => d.Data.Tables.First(t => t.LogicalName == "vsd_violation").Columns.First(c => c.LogicalName == "vsd_code").MaxLength = 100);
+        var plan = DeploymentPlanner.Plan("svc", "1.2.1", "Dev", desired, [], Live(wider));
+        Assert.DoesNotContain(plan.Warnings, w => w.Code == "columnShrink");
+        Assert.Contains(plan.Changes, c => c.Key == "vsd_violation.vsd_code" && c.Action == ChangeAction.NoChange);
+    }
+
+    [Fact]
     public void Column_type_change_blocks_and_shrink_warns()
     {
         var before = Components();
