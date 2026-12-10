@@ -28,6 +28,8 @@ import {
   formForStep,
   formSteps,
   insertField,
+  existingFields,
+  reuseField,
   moveField,
   moveSection,
   newField,
@@ -82,12 +84,21 @@ export function FormsPage() {
   const issues = useMemo(() => (form ? checkForm(definition, form) : []), [definition, form]);
   const totalFields = (definition.forms ?? []).reduce((n, f) => n + allFields(f).length, 0);
 
+  const existing = useMemo(() => (form ? existingFields(definition, form) : []), [definition, form]);
+
   const editForm = (fn: (f: Form) => Form) => form && update((d) => updateForm(d, form.id, fn));
 
   const onCommand = (cmd: CanvasCommand) => {
     if (!form) return;
     if (cmd.kind === 'addField') {
       const field = newField(definition, form, cmd.type);
+      editForm((f) => insertField(f, cmd.sectionId, cmd.index, field));
+      setSelectedFieldId(field.id);
+      setSelectedSectionId(cmd.sectionId);
+    } else if (cmd.kind === 'addExisting') {
+      const source = existing.find((x) => x.key === cmd.key);
+      if (!source) return;
+      const field = reuseField(form, source.field, cmd.readOnly);
       editForm((f) => insertField(f, cmd.sectionId, cmd.index, field));
       setSelectedFieldId(field.id);
       setSelectedSectionId(cmd.sectionId);
@@ -177,6 +188,7 @@ export function FormsPage() {
           <div className={s.grid}>
             <div className={s.pane}>
               <FormCanvas
+                key={form.id}
                 form={form}
                 lang={lang}
                 selectedFieldId={selectedFieldId}
@@ -196,6 +208,7 @@ export function FormsPage() {
                   setSelectedFieldId(undefined);
                 }}
                 onCommand={onCommand}
+                existing={existing}
               />
               {issues.length > 0 && (
                 <MessageBar intent={issues.some((i) => i.severity === 'error') ? 'error' : 'warning'} layout="multiline">

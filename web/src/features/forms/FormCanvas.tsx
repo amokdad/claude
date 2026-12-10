@@ -13,22 +13,24 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { Badge, Button, makeStyles, mergeClasses, Text, tokens, Tooltip } from '@fluentui/react-components';
+import { Badge, Button, Checkbox, makeStyles, mergeClasses, Text, tokens, Tooltip } from '@fluentui/react-components';
 import { AddRegular, ReOrderDotsVerticalRegular, EyeTrackingRegular } from '@fluentui/react-icons';
 import type { Field, FieldType, Form } from '@/generated/serviceDefinition';
 import { t, type Lang } from '@/shared/i18n';
-import { PALETTE, findField, paletteItem } from './model';
+import { PALETTE, findField, paletteItem, type ExistingField } from './model';
 import { describeCondition } from './evaluate';
 
 /** What the canvas emits; the page turns these into definition updates. */
 export type CanvasCommand =
   | { kind: 'addField'; type: FieldType; sectionId: string; index: number }
   | { kind: 'moveField'; fieldId: string; sectionId: string; index: number }
-  | { kind: 'moveSection'; from: number; to: number };
+  | { kind: 'moveSection'; from: number; to: number }
+  | { kind: 'addExisting'; key: string; readOnly: boolean; sectionId: string; index: number };
 
 const useStyles = makeStyles({
   root: { display: 'grid', gridTemplateColumns: '150px 1fr', gap: tokens.spacingHorizontalM, minHeight: 0 },
   palette: { display: 'flex', flexDirection: 'column', gap: '2px' },
+  existingHead: { marginBlockStart: tokens.spacingVerticalM },
   paletteItem: {
     display: 'flex',
     alignItems: 'center',
@@ -186,6 +188,8 @@ export interface FormCanvasProps {
   onSelectSection: (id: string) => void;
   onAddSection: () => void;
   onCommand: (cmd: CanvasCommand) => void;
+  /** Stored fields from the service's other forms that can be added here. */
+  existing?: ExistingField[];
 }
 
 /** Resolves a drop target id to a section and insertion index. */
@@ -215,9 +219,11 @@ export function dragToCommand(form: Form, activeId: string, overId: string | und
   return undefined;
 }
 
-export function FormCanvas({ form, lang, selectedFieldId, selectedSectionId, onSelectField, onSelectSection, onAddSection, onCommand }: FormCanvasProps) {
+export function FormCanvas({ form, lang, selectedFieldId, selectedSectionId, onSelectField, onSelectSection, onAddSection, onCommand, existing = [] }: FormCanvasProps) {
   const s = useStyles();
   const [active, setActive] = useState<string>();
+  // Back-office forms usually show what the applicant entered without letting staff change it.
+  const [asReadOnly, setAsReadOnly] = useState(form.channel === 'backoffice');
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -257,6 +263,35 @@ export function FormCanvas({ form, lang, selectedFieldId, selectedSectionId, onS
               }}
             />
           ))}
+          {existing.length > 0 && (
+            <div className={s.palette} role="group" aria-label="Fields from other forms">
+              <Text size={200} weight="semibold" className={s.existingHead}>
+                {lang === 'ar' ? 'حقول من نماذج أخرى' : 'From other forms'}
+              </Text>
+              <Checkbox
+                size="medium"
+                label={lang === 'ar' ? 'للقراءة فقط' : 'Add as read-only'}
+                checked={asReadOnly}
+                onChange={(_, d) => setAsReadOnly(!!d.checked)}
+              />
+              {existing.map((x) => (
+                <Tooltip key={x.key} content={`${t(x.sourceForm.name, lang)} · ${x.field.binding?.column ?? ''}`} relationship="description">
+                  <Button
+                    className={s.paletteItem}
+                    appearance="subtle"
+                    icon={<AddRegular />}
+                    aria-label={`Add existing ${t(x.field.label, 'en')}`}
+                    onClick={() => {
+                      const sec = form.sections.find((y) => y.id === targetSection);
+                      if (sec) onCommand({ kind: 'addExisting', key: x.key, readOnly: asReadOnly, sectionId: sec.id, index: sec.fields.length });
+                    }}
+                  >
+                    {t(x.field.label, lang)}
+                  </Button>
+                </Tooltip>
+              ))}
+            </div>
+          )}
         </div>
         <div className={s.sections}>
           <SortableContext items={form.sections.map((x) => `section:${x.id}`)} strategy={verticalListSortingStrategy}>

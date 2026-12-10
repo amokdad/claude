@@ -267,3 +267,48 @@ export function checkForm(def: ServiceDefinition, form: Form): FormIssue[] {
   }
   return issues;
 }
+
+// ---------- reuse fields across forms ----------
+
+export interface ExistingField {
+  /** `table|column`, unique per stored column. */
+  key: string;
+  field: Field;
+  sourceForm: Form;
+}
+
+const columnKey = (b: DataBinding | undefined) =>
+  b && b.mode !== 'unbound' && b.column ? `${(b.table ?? '').toLowerCase()}|${b.column.toLowerCase()}` : undefined;
+
+/**
+ * Stored fields (owned or bound to a column) defined on the service's other forms and not yet on `form`.
+ * Lets a later step show or edit what an earlier step captured, e.g. the back office reviewing a portal submission.
+ */
+export function existingFields(def: ServiceDefinition, form: Form): ExistingField[] {
+  const used = new Set(allFields(form).map((f) => columnKey(f.binding)).filter(Boolean));
+  const seen = new Map<string, ExistingField>();
+  for (const other of def.forms ?? []) {
+    if (other.id === form.id) continue;
+    for (const field of allFields(other)) {
+      const key = columnKey(field.binding);
+      if (!key || used.has(key) || seen.has(key)) continue;
+      seen.set(key, { key, field, sourceForm: other });
+    }
+  }
+  return [...seen.values()];
+}
+
+/** Copy of an existing field for `form`: same column, type, label and options; a fresh id. */
+export function reuseField(form: Form, source: Field, readOnly: boolean): Field {
+  const id = uniqueId(source.id, allFields(form).map((f) => f.id));
+  const copy: Field = structuredClone(source);
+  copy.id = id;
+  if (readOnly) copy.readOnly = true;
+  else delete copy.readOnly;
+  // Conditions referenced the source form's fields; drop them rather than point at the wrong form.
+  delete copy.visibleWhen;
+  delete copy.requiredWhen;
+  delete copy.readOnlyWhen;
+  if (readOnly) delete copy.required;
+  return copy;
+}
