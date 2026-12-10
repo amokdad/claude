@@ -643,6 +643,13 @@
         "isLoopBack": {
           "type": "boolean",
           "description": "Marks a back edge (e.g. return for info)."
+        },
+        "actions": {
+          "type": "array",
+          "description": "Actions run when the transition is taken, after the source step's onExit and before the target's onEnter.",
+          "items": {
+            "$ref": "#/definitions/ActionInvocation"
+          }
         }
       }
     },
