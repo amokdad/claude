@@ -262,7 +262,7 @@ public class DataverseTargetTests
 
         private OrganizationResponse AddRow(Entity row)
         {
-            Check(row, null);
+            Check<object?>(row, null);
             if (row.Id == Guid.Empty) row.Id = Guid.NewGuid();
             _rows.Add(row);
             return new CreateResponse { Results = { ["id"] = row.Id } };
