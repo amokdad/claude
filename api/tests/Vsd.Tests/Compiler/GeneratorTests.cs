@@ -173,8 +173,10 @@ public class GeneratorTests
         var rows = r.Components!.Where(c => c.Kind == "configRecord").ToList();
         Assert.All(rows, c => Assert.Contains("tradeLicenseRenewal@1.2.0", c.Key));
         Assert.All(rows, c => Assert.True((bool)c.Spec["retainOnRemoval"]!));
-        Assert.Contains(rows, c => c.Key == "vsd_transitionconfig/tradeLicenseRenewal@1.2.0/t1" || c.Key.StartsWith("vsd_transitionconfig/"));
-        var service = Assert.Single(rows, c => c.Key.StartsWith("vsd_serviceconfig/"));
+        var service = Assert.Single(rows);
+        Assert.Equal("vsd_serviceconfig/tradeLicenseRenewal@1.2.0/service", service.Key);
+        Assert.Equal("tradeLicenseRenewal", (string?)service.Spec["serviceKey"]);
+        Assert.Contains("\"journey\"", (string?)service.Spec["definition"]);
         Assert.Equal("FinishOnOriginal", (string?)service.Spec["inFlightPolicy"]);
     }
 

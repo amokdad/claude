@@ -18,7 +18,7 @@ versions; specs are compared as canonical JSON.
 | `modeldriven` | `appModule`, `sitemap`, `form` (main forms from back-office forms, default form per owned table), `view` (active, mine, per status category), `bpf` (human steps in journey order) |
 | `powerpages` | `webRole`, `tablePermission` (global/contact/account/self/parent), `multistepForm`, `basicForm`, `webPage` (landing, per portal step, my requests, request details), `list`, `siteSetting` (incl. Web API), `contentSnippet` (en/ar) |
 | `alm` | `environmentVariable` (active version, portal URL, connector base URLs, payment secrets), `connectionReference`; `deployment-settings.json` in `pac` format |
-| `runtime` | `configTable` (bound platform tables), `configRecord` rows keyed `service@version` for service, steps, transitions and rules |
+| `runtime` | `configTable` (bound, created by the runtime solution), one `configRecord` per `service@version` in `{prefix}_serviceconfig` carrying the full definition (see `runtime/docs/config-tables.md`) |
 
 Bound items (existing tables, roles, teams) are references: the plan checks they exist and never changes them.
 
@@ -60,7 +60,11 @@ Callers name themselves with an `X-User` header until authentication lands.
 ## Environments
 
 `simulated` environments live in the designer DB, so the full plan → deploy → drift loop works without a tenant.
-`dataverse` uses `IDataverseConnector`: today it reads tables (existence and drift on deleted tables); apply needs
-metadata write support in the connector, so use the exported solution with `pac solution import` until then.
+One `dataverse` environment is added per configured, non-sample `Dataverse:Environments:<name>` (Test/Prod stages
+are protected). Plans read tables, columns (type and length, for drift) and global choices. Deploy applies the
+solution record, choices, tables, columns, relationships (with their lookups) and environment variables directly
+through metadata requests, then publishes. App module, forms, views, BPF, security roles, Power Pages content and
+runtime rows ship in the exported solution (`pac solution import` / `pac pages upload`); the job log lists them.
+The publisher for the prefix must already exist in the environment.
 
 New tables were added to `VsdDbContext`; with `EnsureCreated`, delete a local `vsd.db` created before this change.

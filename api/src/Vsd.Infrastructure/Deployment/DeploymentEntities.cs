@@ -9,6 +9,9 @@ public class DeploymentEnvironmentRecord
     public string Kind { get; set; } = EnvironmentKinds.Simulated;
     public string? Url { get; set; }
 
+    /// <summary>Dataverse kind only: name of the configured Dataverse environment (Dataverse:Environments:&lt;name&gt;).</summary>
+    public string? Connection { get; set; }
+
     /// <summary>Protected environments (Test, Prod) only accept approved or published versions.</summary>
     public bool IsProtected { get; set; }
 

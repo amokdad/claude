@@ -14,7 +14,7 @@ public sealed class DataverseGenerator : ComponentGenerator
     public override string Target => "dataverse";
 
     /// <summary>Platform tables the runtime plug-ins read. Created once per environment by the runtime solution.</summary>
-    internal static readonly string[] RuntimeConfigTables = ["serviceconfig", "stepconfig", "transitionconfig", "ruleconfig"];
+    internal static readonly string[] RuntimeConfigTables = ["serviceconfig"];
 
     protected override void Build(GeneratorContext ctx)
     {

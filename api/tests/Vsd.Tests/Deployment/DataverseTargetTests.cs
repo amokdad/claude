@@ -24,8 +24,6 @@ public class DataverseTargetTests
     {
         public List<OrganizationRequest> Sent { get; } = [];
         public Func<OrganizationRequest, OrganizationResponse>? Handler { get; init; }
-        public bool IsConfigured => true;
-
         public Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct)
         {
             Sent.Add(request);
@@ -39,6 +37,8 @@ public class DataverseTargetTests
         public Task<DataverseIdentity> WhoAmIAsync(CancellationToken ct = default) => throw new NotImplementedException();
         public Task<IReadOnlyList<DataverseTableInfo>> ListTablesAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<DataverseTableInfo>>(tables.Select(t => new DataverseTableInfo(t, t, true)).ToList());
+        public Task<CatalogMetadata> ReadMetadataAsync(MetadataImportOptions options, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<OrgDirectory> ReadOrgAsync(CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class DataverseTargetTests
                 ? new RetrieveMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection([new Entity("publisher", Guid.NewGuid())]) } }
                 : new OrganizationResponse(),
         };
-        var target = new DataverseDeploymentTarget(new FakeConnector(), exec);
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => exec);
         var desired = Components();
         Assert.True(((IDeploymentTarget)target).CanApply("column"));
         Assert.False(((IDeploymentTarget)target).CanApply("webPage"));
@@ -140,7 +140,7 @@ public class DataverseTargetTests
             },
         };
         var desired = Components();
-        var target = new DataverseDeploymentTarget(new FakeConnector("vsd_violation", "account"), exec);
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector("vsd_violation", "account"), _ => exec);
         var live = await target.ReadStateAsync(Env, desired, default);
 
         var code = live.Components["column:vsd_violation.vsd_code"];

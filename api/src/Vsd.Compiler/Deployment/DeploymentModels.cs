@@ -80,7 +80,8 @@ public sealed record LiveState(IReadOnlyDictionary<string, LiveComponent> Compon
     public bool CanRead(string kind) => ReadableKinds.Contains(kind) || ReadableKinds.Contains("*");
 }
 
-public sealed record DeploymentEnvironmentInfo(string Key, string Name, string Kind, string? Url, bool IsProtected);
+/// <param name="Connection">For Dataverse environments: the configured Dataverse environment name (Dataverse:Environments).</param>
+public sealed record DeploymentEnvironmentInfo(string Key, string Name, string Kind, string? Url, bool IsProtected, string? Connection = null);
 
 /// <summary>
 /// Applies plans to one kind of environment. Implementations: a simulated environment (local, stored in the

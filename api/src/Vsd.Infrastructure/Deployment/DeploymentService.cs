@@ -38,7 +38,7 @@ public sealed class DeploymentService(
     IEnumerable<IDeploymentTarget> targets,
     AuditLog audit,
     DeploymentQueue queue,
-    IDataverseConnector dataverse)
+    IDataverseEnvironments dataverse)
 {
     public static readonly JsonSerializerOptions PlanJson = new(JsonSerializerDefaults.Web)
     {
@@ -48,23 +48,30 @@ public sealed class DeploymentService(
 
     public async Task<IReadOnlyList<DeploymentEnvironmentRecord>> ListEnvironmentsAsync(CancellationToken ct = default)
     {
-        await EnsureDefaultEnvironmentsAsync(dataverse.IsConfigured, ct);
+        await EnsureDefaultEnvironmentsAsync(ct);
         return (await db.Environments.AsNoTracking().ToListAsync(ct)).OrderBy(e => e.SortOrder).ThenBy(e => e.Key, StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>Seeds Dev/Test/Prod simulated environments, plus a Dataverse one when the connector is configured.</summary>
-    public async Task EnsureDefaultEnvironmentsAsync(bool dataverseConfigured, CancellationToken ct = default)
+    /// <summary>Seeds Dev/Test/Prod simulated environments, plus one per configured (non-sample) Dataverse environment.</summary>
+    public async Task EnsureDefaultEnvironmentsAsync(CancellationToken ct = default)
     {
         var existing = (await db.Environments.Select(e => e.Key).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
-        void Seed(string key, string name, string kind, bool isProtected, int order)
+        void Seed(string key, string name, string kind, bool isProtected, int order, string? url = null, string? connection = null)
         {
-            if (!existing.Contains(key))
-                db.Environments.Add(new DeploymentEnvironmentRecord { Key = key, Name = name, Kind = kind, IsProtected = isProtected, SortOrder = order });
+            if (existing.Add(key))
+                db.Environments.Add(new DeploymentEnvironmentRecord { Key = key, Name = name, Kind = kind, IsProtected = isProtected, SortOrder = order, Url = url, Connection = connection });
         }
         Seed("dev", "Dev (simulated)", EnvironmentKinds.Simulated, false, 10);
         Seed("test", "Test (simulated)", EnvironmentKinds.Simulated, true, 20);
         Seed("prod", "Production (simulated)", EnvironmentKinds.Simulated, true, 30);
-        if (dataverseConfigured) Seed("dataverse", "Dataverse (connected)", EnvironmentKinds.Dataverse, false, 40);
+        var order = 40;
+        foreach (var dv in dataverse.List().Where(e => e.Kind != DataverseEnvironmentOptions.SampleKind && e.IsConfigured))
+        {
+            var key = ("dv-" + new string(dv.Name.ToLowerInvariant().Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray()));
+            var stage = dv.Stage?.ToLowerInvariant();
+            Seed(key.Length > 50 ? key[..50] : key, $"Dataverse: {dv.DisplayName}", EnvironmentKinds.Dataverse,
+                isProtected: stage is "test" or "prod" or "production", order++, dv.Url, dv.Name);
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -81,7 +88,7 @@ public sealed class DeploymentService(
 
     public async Task<OpResult<PlanResponse>> PlanAsync(string key, string version, string environmentKey, string actor, CancellationToken ct = default)
     {
-        await EnsureDefaultEnvironmentsAsync(dataverse.IsConfigured, ct);
+        await EnsureDefaultEnvironmentsAsync(ct);
         var env = await db.Environments.AsNoTracking().FirstOrDefaultAsync(e => e.Key == environmentKey, ct);
         if (env is null) return OpResult<PlanResponse>.Fail(404, $"Environment '{environmentKey}' not found.");
         var compiled = await CompileVersionAsync(key, version, ct);
@@ -140,7 +147,7 @@ public sealed class DeploymentService(
 
     public async Task<OpResult<DeploymentJobRecord>> StartDeployAsync(string key, string version, DeployRequest request, string actor, bool runInline, CancellationToken ct = default)
     {
-        await EnsureDefaultEnvironmentsAsync(dataverse.IsConfigured, ct);
+        await EnsureDefaultEnvironmentsAsync(ct);
         var env = await db.Environments.AsNoTracking().FirstOrDefaultAsync(e => e.Key == request.Environment, ct);
         if (env is null) return OpResult<DeploymentJobRecord>.Fail(404, $"Environment '{request.Environment}' not found.");
 
@@ -327,7 +334,7 @@ public sealed class DeploymentService(
         targets.FirstOrDefault(t => string.Equals(t.Kind, env.Kind, StringComparison.OrdinalIgnoreCase))
         ?? throw new InvalidOperationException($"No deployment target for environment kind '{env.Kind}'.");
 
-    private static DeploymentEnvironmentInfo Info(DeploymentEnvironmentRecord env) => new(env.Key, env.Name, env.Kind, env.Url, env.IsProtected);
+    private static DeploymentEnvironmentInfo Info(DeploymentEnvironmentRecord env) => new(env.Key, env.Name, env.Kind, env.Url, env.IsProtected, env.Connection);
 
     private static bool IsDataKind(string kind) => kind is "table" or "column" or "choice" or "relationship";
 

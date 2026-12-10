@@ -57,6 +57,7 @@ public class VsdDbContext(DbContextOptions<VsdDbContext> options) : DbContext(op
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Kind).HasMaxLength(20).IsRequired();
             e.Property(x => x.Url).HasMaxLength(500);
+            e.Property(x => x.Connection).HasMaxLength(100);
         });
 
         b.Entity<DeploymentJobRecord>(e =>

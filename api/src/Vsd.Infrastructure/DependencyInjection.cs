@@ -44,8 +44,9 @@ public static class DependencyInjection
         services.AddScoped<DeploymentService>();
         services.AddScoped<SimulatedDeploymentTarget>();
         services.AddScoped<IDeploymentTarget>(sp => sp.GetRequiredService<SimulatedDeploymentTarget>());
-        services.AddSingleton<IDataverseRequestExecutor, ServiceClientRequestExecutor>();
-        services.AddScoped<IDeploymentTarget, DataverseDeploymentTarget>();
+        services.AddSingleton<IDataverseRequestExecutorFactory, ServiceClientExecutorFactory>();
+        services.AddScoped<IDeploymentTarget>(sp => new DataverseDeploymentTarget(
+            sp.GetRequiredService<Vsd.Dataverse.IDataverseEnvironments>(), sp.GetRequiredService<IDataverseRequestExecutorFactory>()));
         services.AddSingleton<DeploymentQueue>();
         return services;
     }
