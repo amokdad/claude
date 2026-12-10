@@ -176,6 +176,16 @@ public class DataverseTargetTests
 
         public static readonly Guid AuthenticatedRole = Guid.NewGuid(), AnonymousRole = Guid.NewGuid();
 
+        /// <summary>Adds a row as if it already existed (system tables such as sdkmessage).</summary>
+        public Guid Seed(Entity row)
+        {
+            if (row.Id == Guid.Empty) row.Id = Guid.NewGuid();
+            _rows.Add(row);
+            return row.Id;
+        }
+
+        public IEnumerable<Entity> Rows(string table) => _rows.Where(r => r.LogicalName == table);
+
         /// <summary>Content of the created Power Pages components of one type, by name.</summary>
         public Dictionary<string, System.Text.Json.Nodes.JsonObject> Components(int type) => _rows
             .Where(r => r.LogicalName == "powerpagecomponent" && r.GetAttributeValue<OptionSetValue>("powerpagecomponenttype")?.Value == type)
@@ -424,6 +434,72 @@ public class DataverseTargetTests
             Assert.Equal(new[] { FakeEnvironment.AuthenticatedRole.ToString() }, r["adx_webpageaccesscontrolrule_webrole"]!.AsArray().Select(x => (string?)x));
         });
         Assert.Contains(log, l => l.Contains("to signed-in users", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Step_page_urls_carry_the_whole_service_url()
+    {
+        DeploymentComponent Page(string service) => new("powerpages", "webPage", $"/{service}/submit/", "Submit request",
+            new System.Text.Json.Nodes.JsonObject { ["parent"] = $"/{service}/", ["partialUrl"] = "submit" });
+        // "contact-us" and "contact-request" both start with "contact": their pages must not collide.
+        Assert.Equal("contact-us", DataversePortalPublisher.ServiceUrl(Page("contact-us"), "contact-us-submit-form"));
+        Assert.Equal("contact-request", DataversePortalPublisher.ServiceUrl(Page("contact-request"), "contact-request-submit-form"));
+    }
+
+    [Fact]
+    public async Task Workflow_engine_installs_once_with_a_step_per_case_table()
+    {
+        var env = new FakeEnvironment();
+        foreach (var message in new[] { "Create", "Update" })
+        {
+            var id = env.Seed(new Entity("sdkmessage") { ["name"] = message });
+            foreach (var table in new[] { "vsd_workflowinstance", "vsd_workitem", "vsd_actionrequest", "vsd_serviceconfig", "vsd_contactrequestcase" })
+                env.Seed(new Entity("sdkmessagefilter") { ["sdkmessageid"] = new EntityReference("sdkmessage", id), ["primaryobjecttypecode"] = table });
+        }
+        var log = new List<string>();
+        var installer = new DataverseRuntimeInstaller(env, "contactrequest", m => { log.Add(m); return Task.CompletedTask; });
+        var signed = typeof(object).Assembly.Location; // any strong-named assembly stands in for the plug-ins
+        DataverseRuntimeInstaller.ServiceCase[] services = [new("contactRequest", "vsd_contactrequestcase")];
+
+        await installer.InstallAsync(signed, services, default);
+
+        Assert.Single(env.Rows("pluginassembly"));
+        Assert.Equal(DataverseRuntimeInstaller.PluginTypes.Count, env.Rows("plugintype").Count());
+        var steps = env.Rows("sdkmessageprocessingstep").ToList();
+        Assert.Equal(5, steps.Count);
+        var caseStep = steps.Single(s => s.GetAttributeValue<string>("configuration") == "contactRequest");
+        Assert.Equal(40, caseStep.GetAttributeValue<OptionSetValue>("stage").Value);
+        Assert.Equal("vsd_outcome,vsd_decision,vsd_claim", steps.Single(s => s.GetAttributeValue<string>("name") == "VSD: work item action").GetAttributeValue<string>("filteringattributes"));
+        Assert.Single(env.Rows("customapi"));
+        Assert.Single(env.Rows("customapirequestparameter"));
+        Assert.Single(env.Rows("customapiresponseproperty"));
+        Assert.Contains(log, l => l.StartsWith("Workflow engine ready", StringComparison.Ordinal));
+        Assert.DoesNotContain(log, l => l.StartsWith("Could not", StringComparison.Ordinal));
+
+        var sent = env.Sent.Count;
+        await installer.InstallAsync(signed, services, default); // second run: nothing new, nothing re-uploaded
+        Assert.DoesNotContain(env.Sent.Skip(sent), r => r is CreateRequest or UpdateRequest);
+    }
+
+    [Fact]
+    public async Task Unsigned_or_missing_engine_is_skipped_with_a_hint()
+    {
+        var env = new FakeEnvironment();
+        var log = new List<string>();
+        var installer = new DataverseRuntimeInstaller(env, null, m => { log.Add(m); return Task.CompletedTask; });
+        await installer.InstallAsync(null, [], default);
+        await installer.InstallAsync(typeof(DataverseTargetTests).Assembly.Location, [], default); // the test assembly isn't signed
+        Assert.Equal(2, log.Count(l => l.StartsWith("Workflow engine not installed", StringComparison.Ordinal)));
+        Assert.DoesNotContain(env.Sent, r => r is CreateRequest);
+    }
+
+    [Fact]
+    public void Case_tables_come_from_the_service_config_rows()
+    {
+        var cases = DataverseDeploymentTarget.ServiceCases(Components());
+        var only = Assert.Single(cases);
+        Assert.Equal("tradeLicenseRenewal", only.ServiceKey);
+        Assert.Equal("vsd_licenserenewal", only.CaseTable);
     }
 
     [Fact]

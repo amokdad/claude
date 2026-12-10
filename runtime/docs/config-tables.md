@@ -31,6 +31,7 @@ Records created by `createRecord` with `relateToCase` get the lookup `vsd_workfl
 
 | Class | Message / table | Stage | Filtering attributes |
 |---|---|---|---|
+| `CaseCreatedPlugin` | Create of each service's case table (unsecure configuration = service key) | PostOperation, sync | |
 | `StartCasePlugin` | Create `vsd_workflowinstance` | PostOperation, sync | |
 | `WorkItemPlugin` | Update `vsd_workitem` | PostOperation, sync | `vsd_outcome`, `vsd_decision`, `vsd_claim` |
 | `ActionRequestCallbackPlugin` | Update `vsd_actionrequest` | PostOperation, sync | `vsd_status` |

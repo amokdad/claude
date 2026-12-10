@@ -9,6 +9,7 @@ obj/
 .vs/
 TestResults/
 # Local data / secrets
+*.snk
 *.db
 *.db-shm
 *.db-wal

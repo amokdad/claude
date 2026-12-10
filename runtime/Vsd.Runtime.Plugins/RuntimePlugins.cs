@@ -45,6 +45,49 @@ namespace Vsd.Runtime.Plugins
     }
 
     /// <summary>
+    /// Create of a service's case table (e.g. vsd_contactrequestcase; PostOperation, synchronous). The step's unsecure
+    /// configuration is the service key. Creates the case's vsd_workflowinstance, which StartCasePlugin then starts.
+    /// When the start step has a single outcome (a portal or back-office submission) it is completed right away, so
+    /// the case moves on to the next step.
+    /// </summary>
+    public sealed class CaseCreatedPlugin : PluginBase
+    {
+        private readonly string _serviceId;
+
+        public CaseCreatedPlugin() : this(null, null) { }
+
+        /// <summary>Dataverse passes the step's unsecure and secure configuration.</summary>
+        public CaseCreatedPlugin(string unsecureConfiguration, string secureConfiguration)
+        {
+            _serviceId = string.IsNullOrWhiteSpace(unsecureConfiguration) ? null : unsecureConfiguration.Trim();
+        }
+
+        protected override void ExecuteCore(PluginContext ctx)
+        {
+            var target = ctx.Target;
+            if (target == null || target.Id == Guid.Empty) return;
+            if (string.IsNullOrEmpty(_serviceId))
+                throw new InvalidPluginExecutionException("The VSD case step has no service key in its configuration.");
+
+            var version = ctx.Definitions.LatestPublishedVersion(_serviceId, ctx.Clock.UtcNow);
+            var model = version == null ? null : ctx.Definitions.Load(_serviceId, version);
+            var start = model?.StartStepId == null ? null : model.Step(model.StartStepId);
+            var startOutcome = start != null && start.OutcomeIds.Count == 1 ? start.OutcomeIds[0] : null;
+
+            var instance = new Entity(RuntimeSchema.Instance.Table);
+            instance[RuntimeSchema.Instance.Name] = _serviceId + " " + target.Id.ToString("N").Substring(0, 8);
+            instance[RuntimeSchema.Instance.ServiceId] = _serviceId;
+            instance[RuntimeSchema.Instance.RegardingTable] = target.LogicalName;
+            instance[RuntimeSchema.Instance.RegardingId] = target.Id.ToString();
+            instance[RuntimeSchema.Instance.SubmitterRef] = ctx.Execution.InitiatingUserId.ToString();
+            if (startOutcome != null) instance[RuntimeSchema.Instance.StartOutcome] = startOutcome;
+            var id = ctx.Service.Create(instance);
+            ctx.Tracing.Trace("VSD case record {0}/{1} → workflow instance {2} ({3}, start outcome {4})",
+                target.LogicalName, target.Id, id, _serviceId, startOutcome ?? "none");
+        }
+    }
+
+    /// <summary>
     /// Update of vsd_workitem (PostOperation, synchronous, filtering attributes vsd_outcome, vsd_decision, vsd_claim).
     /// A back-office user completes a task by setting vsd_outcome, decides an approval/vote with vsd_decision
     /// (approve | reject | return) and takes a queue item with vsd_claim = true. vsd_comment is passed along.

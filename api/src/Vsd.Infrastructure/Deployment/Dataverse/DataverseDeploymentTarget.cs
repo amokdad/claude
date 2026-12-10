@@ -29,6 +29,9 @@ public sealed class DataverseDeploymentTarget(
 
     /// <summary>Saved settings per environment (the chosen Power Pages site). Settable for tests.</summary>
     internal Func<string?, DataverseEnvironmentOptions?> Options { get; init; } = _ => null;
+
+    /// <summary>Path of the signed workflow engine assembly to install, or null to skip. Settable for tests.</summary>
+    internal Func<string?> RuntimeAssembly { get; init; } = DataverseRuntimeInstaller.FindAssembly;
     private IReadOnlyList<DeploymentComponent> _desired = [];
 
     /// <summary>Component kinds the target publishes in <see cref="CompleteAsync"/> rather than one by one.</summary>
@@ -251,6 +254,7 @@ public sealed class DataverseDeploymentTarget(
         var app = new DataverseAppPublisher(Executor, _solution, Progress);
         await app.PublishAsync(_desired, ct);
         await PublishAsync(app, ct);
+        await new DataverseRuntimeInstaller(Executor, _solution, Progress).InstallAsync(RuntimeAssembly(), ServiceCases(_desired), ct);
         if (Options(environment.Connection) is { PowerPagesSiteId: { } site } o)
             await publisher.PublishSiteAsync(site, o.PowerPagesSiteName, _desired, ct);
         else if (_desired.Any(c => c.Target == "powerpages"))
@@ -278,6 +282,16 @@ public sealed class DataverseDeploymentTarget(
             await Progress($"The connection dropped while publishing ({ex.Message}). Dataverse finishes publishing on its own; continuing.");
         }
     }
+
+    /// <summary>Each service's case table, from its runtime config row: records created there start the workflow.</summary>
+    internal static List<DataverseRuntimeInstaller.ServiceCase> ServiceCases(IReadOnlyList<DeploymentComponent> desired) =>
+        desired.Where(c => c.Kind == "configRecord" && RuntimePlatform.RecordTable(c) == RuntimePlatform.ServiceConfigTable)
+            .Select(RuntimePlatform.ToColumns)
+            .Select(cols => (Key: cols.GetValueOrDefault("vsd_servicekey") as string, Table: cols.GetValueOrDefault("vsd_casetable") as string))
+            .Where(x => !string.IsNullOrEmpty(x.Key) && !string.IsNullOrEmpty(x.Table))
+            .Select(x => new DataverseRuntimeInstaller.ServiceCase(x.Key!, x.Table!))
+            .DistinctBy(x => x.CaseTable, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <summary>Tables this deploy wrote forms for or owns.</summary>
     internal static List<string> PublishTables(IReadOnlyList<DeploymentComponent> desired) =>
