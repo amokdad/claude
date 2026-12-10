@@ -140,21 +140,25 @@ public static class DeploymentPlanner
     }
 
     /// <summary>
-    /// A column that is already wider in the environment than the design asks for, without this designer having made
-    /// it wider (it was created elsewhere or by an older build), is kept as it is: shrinking it only rejects longer
-    /// values. A length the designer itself shrank since the last deploy still plans the change and warns.
+    /// A column that is already wider in the environment than the design asks for is kept as it is when this designer
+    /// never deployed it (it was created elsewhere or by an older build), and always for the shared runtime tables:
+    /// shrinking only rejects longer values. A service column this designer deployed is still planned back to the design.
     /// </summary>
     private static JsonObject KeepWiderColumn(DeploymentComponent c, DeploymentComponent? prev, JsonObject? baseline)
     {
-        if (c.Kind != "column" || baseline?["maxLength"] is not JsonValue have || c.Spec["maxLength"] is not JsonValue want
-            || !have.TryGetValue<long>(out var live) || !want.TryGetValue<long>(out var asked) || live <= asked)
+        if (c.Kind != "column" || Number(baseline?["maxLength"]) is not { } live || Number(c.Spec["maxLength"]) is not { } asked || live <= asked)
             return c.Spec;
-        if (prev?.Spec["maxLength"] is JsonValue was && was.TryGetValue<long>(out var deployed) && deployed > asked)
-            return c.Spec;
+        var platform = Generators.Runtime.RuntimePlatform.IsPlatformTable((string?)c.Spec["table"] ?? c.Key.Split('.')[0]);
+        if (!platform && prev is not null)
+            return c.Spec; // deployed by this designer before: a wider live length is drift and is overwritten
         var wider = (JsonObject)c.Spec.DeepClone();
         wider["maxLength"] = live;
         return wider;
     }
+
+    /// <summary>A JSON number however it is held (an int set in code, or a parsed element).</summary>
+    private static long? Number(JsonNode? node) =>
+        node is JsonValue v && long.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
 
     /// <summary>Top-level property differences between two specs (nested values compared as canonical JSON).</summary>
     public static IReadOnlyList<PropertyChange> Diff(JsonObject? from, JsonObject? to)
