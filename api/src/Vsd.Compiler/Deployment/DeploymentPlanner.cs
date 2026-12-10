@@ -90,14 +90,14 @@ public static class DeploymentPlanner
                 continue;
             }
 
-            var want = KeepWiderColumn(c, prev, baseline);
-            if (baseline is null || ComponentJson.SameSpec(baseline, want))
+            var wanted = KeepWiderColumn(c, prev, baseline);
+            if (baseline is null || ComponentJson.SameSpec(baseline, wanted))
             {
                 changes.Add(new(ChangeAction.NoChange, c.Target, c.Kind, c.Key, c.DisplayName, []));
                 continue;
             }
 
-            var diff = Diff(baseline, want);
+            var diff = Diff(baseline, wanted);
             changes.Add(new(ChangeAction.Update, c.Target, c.Kind, c.Key, c.DisplayName, diff));
             if (c.Kind == "column" && diff.FirstOrDefault(d => d.Property is "type") is { } typeChange)
                 warnings.Add(new(PlanSeverity.Blocking, "columnTypeChange", c.Kind, c.Key, $"Column '{c.Key}' changes type from {typeChange.From} to {typeChange.To}. Dataverse cannot change a column's type; add a new column instead."));
