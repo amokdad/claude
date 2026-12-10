@@ -55,8 +55,22 @@ public sealed class ServiceClientRequestExecutor(string connectionString) : IDat
         return client;
     });
 
-    public Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct) =>
-        _client.Value.ExecuteAsync(request, ct);
+    /// <summary>Reads are retried on dropped connections (seen as "The response ended prematurely"); writes are not.</summary>
+    public async Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct)
+    {
+        var isRead = request.RequestName.StartsWith("Retrieve", StringComparison.Ordinal) || request.RequestName == "WhoAmI";
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await _client.Value.ExecuteAsync(request, ct);
+            }
+            catch (Exception ex) when (isRead && attempt < 3 && !ct.IsCancellationRequested && DataverseDeploymentTarget.IsTransient(ex))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
+            }
+        }
+    }
 
     public void Dispose()
     {
