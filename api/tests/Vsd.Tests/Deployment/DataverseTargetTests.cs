@@ -170,8 +170,17 @@ public class DataverseTargetTests
             Component(home, "Home", 2, new System.Text.Json.Nodes.JsonObject { ["isroot"] = true, ["partialurl"] = "/", ["title"] = "Home" });
             Component(Guid.NewGuid(), "Home", 2, new System.Text.Json.Nodes.JsonObject { ["isroot"] = false, ["partialurl"] = "/", ["rootwebpageid"] = home.ToString() }, Guid.NewGuid());
             Component(Guid.NewGuid(), "Published", 1, new System.Text.Json.Nodes.JsonObject { ["isdefault"] = true });
-            Component(Guid.NewGuid(), "Authenticated Users", 11, new System.Text.Json.Nodes.JsonObject { ["authenticatedusersrole"] = true });
+            Component(AuthenticatedRole, "Authenticated Users", 11, new System.Text.Json.Nodes.JsonObject { ["authenticatedusersrole"] = true });
+            Component(AnonymousRole, "Anonymous Users", 11, new System.Text.Json.Nodes.JsonObject { ["anonymoususersrole"] = true });
         }
+
+        public static readonly Guid AuthenticatedRole = Guid.NewGuid(), AnonymousRole = Guid.NewGuid();
+
+        /// <summary>Content of the created Power Pages components of one type, by name.</summary>
+        public Dictionary<string, System.Text.Json.Nodes.JsonObject> Components(int type) => _rows
+            .Where(r => r.LogicalName == "powerpagecomponent" && r.GetAttributeValue<OptionSetValue>("powerpagecomponenttype")?.Value == type)
+            .GroupBy(r => r.GetAttributeValue<string>("name")).ToDictionary(g => g.Key,
+                g => (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(g.Last().GetAttributeValue<string>("content"))!);
 
         private void Component(Guid id, string name, int type, System.Text.Json.Nodes.JsonObject content, Guid? language = null)
         {
@@ -351,6 +360,70 @@ public class DataverseTargetTests
 
         await RunAsync(); // must not fail with "is not unique"
         Assert.DoesNotContain(env.Sent.Skip(firstRun), r => CreateKinds.Contains(r.GetType()));
+    }
+
+    private static async Task<(FakeEnvironment Env, List<string> Log)> DeployAsync(IReadOnlyList<DeploymentComponent> desired)
+    {
+        var env = new FakeEnvironment();
+        var log = new List<string>();
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => env)
+        {
+            Options = _ => new DataverseEnvironmentOptions { PowerPagesSiteId = FakeEnvironment.Site },
+            Progress = m => { log.Add(m); return Task.CompletedTask; },
+        };
+        var plan = DeploymentPlanner.Plan("svc", "1.0.0", "Dataverse", desired, [], LiveState.Unknown);
+        var byId = desired.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First());
+        await target.BeginAsync(Env, desired, default);
+        foreach (var change in DeploymentPlanner.ApplyOrder(plan, desired).Where(c => ((IDeploymentTarget)target).CanApply(c.Kind)))
+            await target.ApplyAsync(Env, change, byId.GetValueOrDefault(change.Id), default);
+        await target.CompleteAsync(Env, default);
+        return (env, log);
+    }
+
+    /// <summary>The sample with no external roles and only its start step on the portal, like Contact Us.</summary>
+    private static IReadOnlyList<DeploymentComponent> PublicFormComponents()
+    {
+        var def = DefinitionJson.Parse(TestPaths.TradeLicenseRenewal);
+        foreach (var role in def.Org.Roles) { role.WebRoles = null; role.TablePermissions = null; }
+        foreach (var step in def.Journey.Steps.Where(s => s.Id != def.Journey.StartStepId && s.Channel == Channel.Portal))
+            step.Channel = Channel.Backoffice;
+        return new ServiceCompiler(Vsd.Compiler.DependencyInjection.AllGenerators()).Compile(def).Components!;
+    }
+
+    [Fact]
+    public async Task Public_request_form_lets_anonymous_visitors_submit()
+    {
+        var desired = PublicFormComponents();
+        var form = desired.Single(c => c.Target == "powerpages" && c.Kind is "basicForm" or "multistepForm" && c.Key.EndsWith("renewal-application", StringComparison.Ordinal));
+        Assert.True((bool?)form.Spec["allowAnonymous"]);
+
+        var (env, log) = await DeployAsync(desired);
+
+        var permission = env.Components(18)["vsd_licenserenewal - portal create"];
+        var roles = permission["adx_entitypermission_webrole"]!.AsArray().Select(r => (string?)r).ToList();
+        Assert.Contains(FakeEnvironment.AnonymousRole.ToString(), roles);
+        Assert.Contains(FakeEnvironment.AuthenticatedRole.ToString(), roles);
+        Assert.Contains(log, l => l.Contains("to everyone, signed in or not", StringComparison.Ordinal));
+        Assert.DoesNotContain(env.Components(10).Keys, k => k.Contains("renewal-application", StringComparison.Ordinal) || k.Contains("submit", StringComparison.Ordinal));
+        Assert.False((bool?)env.Components(15)[(string)form.Spec["name"]!]["hidecaptcha"]);
+    }
+
+    [Fact]
+    public async Task Signed_in_pages_send_anonymous_visitors_to_sign_in()
+    {
+        var desired = Components();
+        Assert.DoesNotContain(desired, c => (bool?)c.Spec["allowAnonymous"] == true);
+
+        var (env, log) = await DeployAsync(desired);
+
+        var rules = env.Components(10);
+        Assert.NotEmpty(rules);
+        Assert.All(rules.Values, r =>
+        {
+            Assert.Equal(2, (int?)r["right"]);
+            Assert.Equal(new[] { FakeEnvironment.AuthenticatedRole.ToString() }, r["adx_webpageaccesscontrolrule_webrole"]!.AsArray().Select(x => (string?)x));
+        });
+        Assert.Contains(log, l => l.Contains("to signed-in users", StringComparison.Ordinal));
     }
 
     [Fact]

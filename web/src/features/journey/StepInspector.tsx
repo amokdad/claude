@@ -15,6 +15,7 @@ import {
   deleteSteps,
   isGateway,
   renameStepId,
+  routeOutcome,
   setStartStep,
   STEP_TYPES,
   updateOutcome,
@@ -201,9 +202,25 @@ export function StepInspector({ def, step, update, catalog, lang, issues, onSele
                     → {t(def.journey.steps.find((x) => x.id === routed.to)?.name, lang) || routed.to}
                   </Button>
                 ) : (
-                  <Text size={200} className={s.hint}>
-                    {L('Not routed yet: drag from this step to a target.', 'غير موجهة: اسحب من هذه الخطوة إلى الهدف.', lang)}
-                  </Text>
+                  <Field
+                    size="small"
+                    label={L('Route to', 'توجيه إلى', lang)}
+                    hint={L('Not routed yet: pick the next step, or drag from this step to a target.', 'غير موجهة: اختر الخطوة التالية أو اسحب من هذه الخطوة إلى الهدف.', lang)}
+                  >
+                    <Select
+                      size="small"
+                      aria-label={L(`Route ${o.id} to`, `توجيه ${o.id} إلى`, lang)}
+                      value=""
+                      onChange={(_, d) => d.value && update((x) => routeOutcome(x, step.id, o.id, d.value))}
+                    >
+                      <option value="">{L('Choose a step…', 'اختر خطوة…', lang)}</option>
+                      {otherSteps.map((x) => (
+                        <option key={x.value} value={x.value}>
+                          {x.label || x.value}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
                 )}
               </div>
             );

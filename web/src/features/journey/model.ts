@@ -278,6 +278,24 @@ export function connect(def: ServiceDefinition, from: string, to: string): { def
   return { definition: withJourney(def, (j) => ({ ...j, transitions: [...j.transitions, tr] })), transition: tr };
 }
 
+/** Routes one outcome of a step to a target step (the inspector's "Route to" picker, no canvas drag needed). */
+export function routeOutcome(def: ServiceDefinition, from: string, outcomeId: string, to: string): ServiceDefinition {
+  const source = def.journey.steps.find((s) => s.id === from);
+  const outcome = source?.outcomes?.find((o) => o.id === outcomeId);
+  if (!source || !outcome || !def.journey.steps.some((s) => s.id === to)) return def;
+  const existing = def.journey.transitions.find((t) => t.from === from && t.outcomeId === outcomeId);
+  if (existing) return reconnect(def, existing.id, from, to);
+  const tr: Transition = {
+    id: uniqueId('t', def.journey.transitions.map((t) => t.id)),
+    from,
+    to,
+    outcomeId,
+    label: { ...outcome.label },
+  };
+  if (createsCycle(def.journey, from, to)) tr.isLoopBack = true;
+  return withJourney(def, (j) => ({ ...j, transitions: [...j.transitions, tr] }));
+}
+
 /** True when `to` already reaches `from`, i.e. the new edge would close a loop. */
 export function createsCycle(journey: Journey, from: string, to: string): boolean {
   if (from === to) return true;
