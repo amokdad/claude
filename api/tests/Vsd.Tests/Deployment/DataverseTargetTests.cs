@@ -9,6 +9,7 @@ using Vsd.Compiler.Deployment;
 using Vsd.Dataverse;
 using Vsd.Domain.Definition;
 using Vsd.Infrastructure.Deployment.Dataverse;
+using Vsd.Compiler.Generators.Runtime;
 
 namespace Vsd.Tests.Deployment;
 
@@ -146,28 +147,62 @@ public class DataverseTargetTests
         Assert.DoesNotContain(exec.Sent, r => r is CreateOneToManyRequest);
     }
 
-    /// <summary>A small in-memory Dataverse: metadata and rows exist once created, and creating them twice fails.</summary>
+    /// <summary>
+    /// A small in-memory Dataverse: metadata and rows exist once created, creating them twice fails, text values longer
+    /// than their column's max length are rejected (with the SDK's defaults when none was sent), and a Power Pages site
+    /// with a Home page and a Published state is seeded.
+    /// </summary>
     private sealed class FakeEnvironment : IDataverseRequestExecutor
     {
+        public static readonly Guid Site = Guid.NewGuid();
         private readonly HashSet<string> _metadata = new(StringComparer.OrdinalIgnoreCase);
-        private readonly List<Entity> _rows = [new Entity("publisher", Guid.NewGuid()) { ["customizationprefix"] = "vsd" }];
+        private readonly Dictionary<string, List<AttributeMetadata>> _columns = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<Entity> _rows = [];
         public List<OrganizationRequest> Sent { get; } = [];
+
+        public FakeEnvironment()
+        {
+            _rows.Add(new Entity("publisher", Guid.NewGuid()) { ["customizationprefix"] = "vsd" });
+            var home = Guid.NewGuid();
+            Component(home, "Home", 2, new System.Text.Json.Nodes.JsonObject { ["isroot"] = true, ["partialurl"] = "/", ["title"] = "Home" });
+            Component(Guid.NewGuid(), "Home", 2, new System.Text.Json.Nodes.JsonObject { ["isroot"] = false, ["partialurl"] = "/", ["rootwebpageid"] = home.ToString() }, Guid.NewGuid());
+            Component(Guid.NewGuid(), "Published", 1, new System.Text.Json.Nodes.JsonObject { ["isdefault"] = true });
+            Component(Guid.NewGuid(), "Authenticated Users", 11, new System.Text.Json.Nodes.JsonObject { ["authenticatedusersrole"] = true });
+        }
+
+        private void Component(Guid id, string name, int type, System.Text.Json.Nodes.JsonObject content, Guid? language = null)
+        {
+            var e = new Entity("powerpagecomponent", id)
+            {
+                ["name"] = name,
+                ["powerpagecomponenttype"] = new OptionSetValue(type),
+                ["powerpagesiteid"] = new EntityReference("powerpagesite", Site),
+                ["content"] = content.ToJsonString(),
+            };
+            if (language is { } l) e["powerpagesitelanguageid"] = new EntityReference("powerpagesitelanguage", l);
+            _rows.Add(e);
+        }
 
         public Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct)
         {
             Sent.Add(request);
             OrganizationResponse response = request switch
             {
-                CreateEntityRequest e => Add("table:" + e.Entity.LogicalName),
-                CreateAttributeRequest a => Add($"column:{a.EntityName}.{a.Attribute.LogicalName}"),
+                CreateEntityRequest e => AddTable(e),
+                CreateAttributeRequest a => AddColumn(a.EntityName, a.Attribute),
+                UpdateAttributeRequest u => UpdateColumn(u.EntityName, u.Attribute),
                 CreateOptionSetRequest o => Add("choice:" + o.OptionSet.Name),
-                CreateOneToManyRequest r => Add("relationship:" + r.OneToManyRelationship.SchemaName),
+                CreateOneToManyRequest r => AddLookup(r),
                 CreateManyToManyRequest m => Add("relationship:" + m.ManyToManyRelationship.SchemaName),
-                RetrieveEntityRequest e => Get("table:" + e.LogicalName, "EntityMetadata", new EntityMetadata()),
-                RetrieveAttributeRequest a => Get($"column:{a.EntityLogicalName}.{a.LogicalName}", "AttributeMetadata", new StringAttributeMetadata()),
-                RetrieveOptionSetRequest o => Get("choice:" + o.Name, "OptionSetMetadata", new OptionSetMetadata()),
-                RetrieveRelationshipRequest r => Get("relationship:" + r.Name, "RelationshipMetadata", new OneToManyRelationshipMetadata()),
+                // Column reads of a table this fake didn't create (bound tables such as account) find it with no custom columns.
+                RetrieveEntityRequest { EntityFilters: var f } e when f.HasFlag(EntityFilters.Attributes) && !_metadata.Contains("table:" + e.LogicalName)
+                    => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = Table(e.LogicalName) } },
+                RetrieveEntityRequest e => Get(new RetrieveEntityResponse(), "table:" + e.LogicalName, "EntityMetadata", Table(e.LogicalName)),
+                RetrieveAttributeRequest a => Get(new RetrieveAttributeResponse(), $"column:{a.EntityLogicalName}.{a.LogicalName}", "AttributeMetadata", new StringAttributeMetadata()),
+                RetrieveOptionSetRequest o => Get(new RetrieveOptionSetResponse(), "choice:" + o.Name, "OptionSetMetadata", new OptionSetMetadata()),
+                RetrieveRelationshipRequest r => Get(new RetrieveRelationshipResponse(), "relationship:" + r.Name, "RelationshipMetadata", new OneToManyRelationshipMetadata()),
                 CreateRequest c => AddRow(c.Target),
+                UpdateRequest u => Check(u.Target, new OrganizationResponse()),
                 RetrieveMultipleRequest q => Query((QueryExpression)q.Query),
                 _ => new OrganizationResponse(),
             };
@@ -177,29 +212,110 @@ public class DataverseTargetTests
         private OrganizationResponse Add(string key) =>
             _metadata.Add(key) ? new OrganizationResponse() : throw new InvalidOperationException($"{key} is not unique");
 
-        private OrganizationResponse Get(string key, string result, object metadata) =>
-            _metadata.Contains(key) ? new OrganizationResponse { Results = { [result] = metadata } } : throw new InvalidOperationException($"{key} not found");
+        private OrganizationResponse AddTable(CreateEntityRequest e)
+        {
+            Add("table:" + e.Entity.LogicalName);
+            _columns[e.Entity.LogicalName] = [];
+            if (e.PrimaryAttribute is { } primary) AddColumn(e.Entity.LogicalName, primary);
+            return new OrganizationResponse();
+        }
+
+        private OrganizationResponse AddColumn(string table, AttributeMetadata a)
+        {
+            Add($"column:{table}.{a.LogicalName}");
+            if (a is StringAttributeMetadata { MaxLength: null } s) s.MaxLength = 100; // SDK defaults
+            if (a is MemoAttributeMetadata { MaxLength: null } m) m.MaxLength = 2000;
+            Columns(table).Add(a);
+            return new OrganizationResponse();
+        }
+
+        private OrganizationResponse AddLookup(CreateOneToManyRequest r)
+        {
+            Add("relationship:" + r.OneToManyRelationship.SchemaName);
+            return AddColumn(r.OneToManyRelationship.ReferencingEntity, r.Lookup);
+        }
+
+        private OrganizationResponse UpdateColumn(string table, AttributeMetadata a)
+        {
+            var existing = Columns(table).FirstOrDefault(c => c.LogicalName == a.LogicalName);
+            if (existing is StringAttributeMetadata s && a is StringAttributeMetadata { MaxLength: { } sl }) s.MaxLength = sl;
+            if (existing is MemoAttributeMetadata m && a is MemoAttributeMetadata { MaxLength: { } ml }) m.MaxLength = ml;
+            return new OrganizationResponse();
+        }
+
+        private List<AttributeMetadata> Columns(string table) =>
+            _columns.TryGetValue(table, out var list) ? list : _columns[table] = [];
+
+        private EntityMetadata Table(string name)
+        {
+            var metadata = new EntityMetadata { LogicalName = name };
+            typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.Attributes))!.SetValue(metadata, Columns(name).ToArray());
+            return metadata;
+        }
+
+        private OrganizationResponse Get(OrganizationResponse response, string key, string result, object metadata)
+        {
+            if (!_metadata.Contains(key)) throw new InvalidOperationException($"{key} not found");
+            response.Results[result] = metadata;
+            return response;
+        }
 
         private OrganizationResponse AddRow(Entity row)
         {
+            Check<object?>(row, null);
             if (row.Id == Guid.Empty) row.Id = Guid.NewGuid();
             _rows.Add(row);
             return new CreateResponse { Results = { ["id"] = row.Id } };
         }
 
+        /// <summary>Rejects a text value longer than its column, like Dataverse's validation.</summary>
+        private T Check<T>(Entity row, T result)
+        {
+            if (!_columns.TryGetValue(row.LogicalName, out var columns)) return result;
+            foreach (var (name, value) in row.Attributes)
+            {
+                if (value is not string text) continue;
+                var max = columns.FirstOrDefault(c => c.LogicalName == name) switch
+                {
+                    StringAttributeMetadata s => s.MaxLength,
+                    MemoAttributeMetadata m => m.MaxLength,
+                    _ => null,
+                };
+                if (max is { } limit && text.Length > limit)
+                    throw new InvalidOperationException($"The length of the '{name}' attribute of the '{row.LogicalName}' entity exceeded the maximum allowed length of '{limit}'.");
+            }
+            return result;
+        }
+
+        private static object? Plain(object? value) => value switch
+        {
+            OptionSetValue o => o.Value,
+            EntityReference r => r.Id,
+            _ => value,
+        };
+
         private RetrieveMultipleResponse Query(QueryExpression q)
         {
             var hits = _rows.Where(r => r.LogicalName == q.EntityName && q.Criteria.Conditions.All(c =>
-                c.Operator != Microsoft.Xrm.Sdk.Query.ConditionOperator.Equal || Equals(r.GetAttributeValue<object>(c.AttributeName)?.ToString(), c.Values.FirstOrDefault()?.ToString())));
+                c.Operator != Microsoft.Xrm.Sdk.Query.ConditionOperator.Equal
+                || Equals(Plain(r.Attributes.TryGetValue(c.AttributeName, out var v) ? v : null)?.ToString(), Plain(c.Values.FirstOrDefault())?.ToString())));
             return new RetrieveMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection(hits.ToList()) } };
         }
     }
 
+    private static readonly Type[] CreateKinds =
+        [typeof(CreateEntityRequest), typeof(CreateAttributeRequest), typeof(CreateOptionSetRequest), typeof(CreateOneToManyRequest), typeof(CreateManyToManyRequest), typeof(CreateRequest)];
+
     [Fact]
-    public async Task Deploying_the_same_plan_twice_creates_nothing_the_second_time()
+    public async Task Whole_deploy_runs_twice_and_creates_nothing_the_second_time()
     {
         var env = new FakeEnvironment();
-        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => env);
+        var log = new List<string>();
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => env)
+        {
+            Options = _ => new DataverseEnvironmentOptions { PowerPagesSiteId = FakeEnvironment.Site, PowerPagesSiteName = "test site" },
+            Progress = m => { log.Add(m); return Task.CompletedTask; },
+        };
         var desired = Components();
         // Worst case: the second run plans everything as new again (nothing was recorded, nothing read back).
         var plan = DeploymentPlanner.Plan("svc", "1.2.0", "Dataverse", desired, [], LiveState.Unknown);
@@ -210,17 +326,37 @@ public class DataverseTargetTests
             await target.BeginAsync(Env, desired, default);
             foreach (var change in DeploymentPlanner.ApplyOrder(plan, desired).Where(c => ((IDeploymentTarget)target).CanApply(c.Kind)))
                 await target.ApplyAsync(Env, change, byId.GetValueOrDefault(change.Id), default);
+            await target.CompleteAsync(Env, default);
         }
 
         await RunAsync();
+        Assert.DoesNotContain(log, l => l.StartsWith("Could not", StringComparison.Ordinal) || l.StartsWith("No Home", StringComparison.Ordinal));
         Assert.Contains(env.Sent, r => r is CreateEntityRequest);
         Assert.Contains(env.Sent, r => r is CreateOneToManyRequest);
+        Assert.Contains(env.Sent, r => r is CreateRequest c && c.Target.LogicalName == "vsd_serviceconfig");
+        Assert.Contains(env.Sent, r => r is CreateRequest c && c.Target.LogicalName == "systemform");
+        Assert.Contains(env.Sent, r => r is CreateRequest c && c.Target.LogicalName == "powerpagecomponent"
+            && c.Target.GetAttributeValue<OptionSetValue>("powerpagecomponenttype").Value == 15);
+        Assert.Contains(log, l => l.StartsWith("Page /", StringComparison.Ordinal));
         var firstRun = env.Sent.Count;
 
-        await RunAsync(); // must not throw "is not unique"
-        var second = env.Sent.Skip(firstRun).ToList();
-        Assert.DoesNotContain(second, r => r is CreateEntityRequest or CreateAttributeRequest or CreateOptionSetRequest
-            or CreateOneToManyRequest or CreateManyToManyRequest or CreateRequest);
+        await RunAsync(); // must not fail with "is not unique"
+        Assert.DoesNotContain(env.Sent.Skip(firstRun), r => CreateKinds.Contains(r.GetType()));
+    }
+
+    [Fact]
+    public void Compiled_column_lengths_reach_dataverse()
+    {
+        // Runtime specs hold maxLength as a CLR int; it used to fall back to the 2000 / 100 defaults.
+        var desired = Components();
+        var definition = desired.Single(c => c.Kind == "column" && c.Key == "vsd_serviceconfig.vsd_definition");
+        var memo = Assert.IsType<CreateAttributeRequest>(Assert.Single(DataverseMetadataMapper.Map(Create(definition), definition, "s")));
+        Assert.Equal(RuntimePlatform.MaxMemo, Assert.IsType<MemoAttributeMetadata>(memo.Attribute).MaxLength);
+
+        var version = desired.Single(c => c.Kind == "column" && c.Key == "vsd_serviceconfig.vsd_serviceversion");
+        var update = new PlannedChange(ChangeAction.Update, version.Target, version.Kind, version.Key, version.DisplayName, [new PropertyChange("maxLength", "100", "50")]);
+        var text = Assert.IsType<UpdateAttributeRequest>(Assert.Single(DataverseMetadataMapper.Map(update, version, "s")));
+        Assert.Equal(50, Assert.IsType<StringAttributeMetadata>(text.Attribute).MaxLength);
     }
 
     [Fact]
