@@ -12,6 +12,7 @@ import {
   deleteSteps,
   moveStep,
   renameStepId,
+  routeOutcome,
   uniqueId,
   updateOutcome,
   updateTransition,
@@ -22,6 +23,21 @@ const step = (d: ServiceDefinition, id: string) => d.journey.steps.find((s) => s
 const tr = (d: ServiceDefinition, id: string) => d.journey.transitions.find((t) => t.id === id)!;
 
 describe('journey model', () => {
+  it('routes an unrouted outcome to a chosen step, and re-points it when routed again', () => {
+    const task = createStep(def, 'task');
+    const withTask = addStep(def, task);
+    const outcome = task.outcomes![0].id;
+    const target = def.journey.steps.find((s) => s.type === 'end')!.id;
+    const routed = routeOutcome(withTask, task.id, outcome, target);
+    const added = routed.journey.transitions.filter((t) => t.from === task.id);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ to: target, outcomeId: outcome });
+    const other = def.journey.steps.find((s) => s.id !== task.id && s.id !== target)!.id;
+    const moved = routeOutcome(routed, task.id, outcome, other);
+    expect(moved.journey.transitions.filter((t) => t.from === task.id).map((t) => t.to)).toEqual([other]);
+    expect(routeOutcome(withTask, task.id, 'nope', target)).toBe(withTask);
+  });
+
   it('generates unique ids', () => {
     expect(uniqueId('task', ['a'])).toBe('task');
     expect(uniqueId('task', ['task', 'task2'])).toBe('task3');
