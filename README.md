@@ -98,7 +98,10 @@ added to an existing file). Before the first shared environment, switch to EF mi
    as an **application user** of the environment with the *System Customizer* role (metadata + rows).
 3. **Publisher**: create a publisher with prefix `vsd` (Settings → Customizations → Publishers). Deploys never
    create publishers.
-4. **Configure the API** (secrets via user-secrets or environment variables, never in appsettings):
+4. **Connect the designer**: in the web app open **Settings** (header) → *Add environment* → URL, tenant id, client
+   id and secret → *Test connection*. The secret is encrypted with ASP.NET Core Data Protection in
+   `App_Data/dataverse-environments.json` and never shown again. Or configure it on the API instead (secrets via
+   user-secrets or environment variables, never in appsettings):
 
    ```bash
    cd api/src/Vsd.Api
