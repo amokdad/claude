@@ -63,6 +63,10 @@ public sealed class DataverseEnvironmentOptions
     /// <summary>Alternative to a secret: certificate in the current user's store.</summary>
     public string? CertificateThumbprint { get; set; }
 
+    /// <summary>Power Pages site (powerpagesite id) that Deploy pushes portal content to. Optional.</summary>
+    public Guid? PowerPagesSiteId { get; set; }
+    public string? PowerPagesSiteName { get; set; }
+
     /// <summary>Full connection string; wins over the individual settings above.</summary>
     public string? ConnectionString { get; set; }
 

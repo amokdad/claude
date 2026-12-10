@@ -88,6 +88,25 @@ public class DataverseSettingsTests(ApiFactory factory) : IClassFixture<ApiFacto
     }
 
     [Fact]
+    public async Task Site_can_be_chosen_for_a_saved_environment()
+    {
+        Assert.Equal(HttpStatusCode.Created, (await _http.PostAsJsonAsync("/api/settings/dataverse/environments", Input("site-env"))).StatusCode);
+        var siteId = Guid.NewGuid();
+        var res = await _http.PutAsJsonAsync("/api/settings/dataverse/environments/site-env/site", new { siteId, siteName = "Contoso portal" });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        var view = await res.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(siteId, view.GetProperty("powerPagesSiteId").GetGuid());
+
+        // Editing the connection keeps the site.
+        var edit = await (await _http.PutAsJsonAsync("/api/settings/dataverse/environments/site-env", Input("site-env", secret: ""))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Contoso portal", edit.GetProperty("powerPagesSiteName").GetString());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/settings/dataverse/environments/sample/sites")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await _http.PutAsJsonAsync("/api/settings/dataverse/environments/sample/site", new { siteId })).StatusCode);
+        await _http.DeleteAsync("/api/settings/dataverse/environments/site-env");
+    }
+
+    [Fact]
     public void Secret_is_encrypted_in_the_settings_file()
     {
         var path = Path.Combine(Path.GetTempPath(), $"vsd-settings-{Guid.NewGuid():N}.json");

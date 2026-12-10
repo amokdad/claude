@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.DataProtection;
 using Vsd.Dataverse;
+using Vsd.Infrastructure.Deployment.Dataverse;
 
 namespace Vsd.Api.Endpoints;
 
@@ -51,7 +52,7 @@ public static partial class DataverseSettingsEndpoints
             if (Validate(body, name, requireSecret: false) is { } bad) return bad;
             // Blank secret keeps the saved one.
             var secret = string.IsNullOrWhiteSpace(body.ClientSecret) ? existing.ProtectedClientSecret : store.ProtectSecret(body.ClientSecret.Trim());
-            store.Upsert(ToSaved(existing.Name, body, secret));
+            store.Upsert(ToSaved(existing.Name, body, secret) with { PowerPagesSiteId = existing.PowerPagesSiteId, PowerPagesSiteName = existing.PowerPagesSiteName });
             return Results.Ok(View(existing.Name, store, envs));
         });
 
@@ -59,6 +60,40 @@ public static partial class DataverseSettingsEndpoints
             store.Delete(name) ? Results.NoContent()
             : envs.IsConfigName(name) ? Results.Problem($"'{name}' comes from configuration and cannot be deleted here.", statusCode: 409)
             : Results.NotFound());
+
+        // Power Pages sites of an environment, and the one Deploy pushes portal content to.
+        g.MapGet("/environments/{name}/sites", async (string name, DataverseEnvironments envs, PowerPagesSites sites, CancellationToken ct) =>
+        {
+            if (envs.GetOptions(name) is not { IsConfigured: true, IsSample: false })
+                return Results.Problem($"Environment '{name}' is not a configured Dataverse environment.", statusCode: 404);
+            try { return Results.Ok(await sites.ListAsync(name, ct)); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return Results.Problem(ex.Message, statusCode: 502); }
+        });
+
+        g.MapPut("/environments/{name}/site", (string name, SiteInput body, IDataverseSettingsStore store, DataverseEnvironments envs) =>
+        {
+            var existing = store.Get(name);
+            if (existing is null)
+                return envs.IsConfigName(name)
+                    ? Results.Problem($"'{name}' comes from configuration: set Dataverse:Environments:{name}:PowerPagesSiteId there.", statusCode: 409)
+                    : Results.NotFound();
+            store.Upsert(existing with
+            {
+                PowerPagesSiteId = body.SiteId,
+                PowerPagesSiteName = body.SiteId is null ? null : Blank(body.SiteName),
+                UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            return Results.Ok(View(existing.Name, store, envs));
+        });
+
+        // Read-only sample of a site's components: name, type and content JSON (diagnostics / format checks).
+        g.MapGet("/environments/{name}/sites/{siteId:guid}/components", async (string name, Guid siteId, int? type, string? search, int? top, DataverseEnvironments envs, PowerPagesSites sites, CancellationToken ct) =>
+        {
+            if (envs.GetOptions(name) is not { IsConfigured: true, IsSample: false })
+                return Results.Problem($"Environment '{name}' is not a configured Dataverse environment.", statusCode: 404);
+            try { return Results.Ok(await sites.ComponentsAsync(name, siteId, type, search, top ?? 20, ct)); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { return Results.Problem(ex.Message, statusCode: 502); }
+        });
 
         // Body: the form values. With a name and a blank secret, the saved (or configured) secret is used.
         g.MapPost("/test", async (TestInput body, IDataverseSettingsStore store, DataverseEnvironments envs, CancellationToken ct) =>
@@ -102,6 +137,8 @@ public static partial class DataverseSettingsEndpoints
 
     public sealed record EnvironmentInput(string? Name, string? DisplayName, string? Stage, string? Url, string? TenantId, string? ClientId, string? ClientSecret);
 
+    public sealed record SiteInput(Guid? SiteId, string? SiteName);
+
     public sealed record TestInput(string? Name, string? Url, string? TenantId, string? ClientId, string? ClientSecret);
 
     public sealed record TestResult(bool Ok, string Message, Guid? UserId, Guid? OrganizationId, Guid? BusinessUnitId);
@@ -109,7 +146,8 @@ public static partial class DataverseSettingsEndpoints
     /// <summary>What the Settings screen sees. The secret is reported only as present (masked) or missing.</summary>
     public sealed record EnvironmentView(
         string Name, string DisplayName, string? Stage, string? Url, string? TenantId, string? ClientId,
-        bool HasSecret, string? ClientSecretMask, string Source, bool Editable, bool IsConfigured, bool IsDefault, DateTimeOffset? UpdatedAt);
+        bool HasSecret, string? ClientSecretMask, string Source, bool Editable, bool IsConfigured, bool IsDefault, DateTimeOffset? UpdatedAt,
+        Guid? PowerPagesSiteId = null, string? PowerPagesSiteName = null);
 
     private static List<EnvironmentView> ListAll(IDataverseSettingsStore store, DataverseEnvironments envs) =>
         envs.List().Select(e => View(e.Name, store, envs)!).ToList();
@@ -124,7 +162,8 @@ public static partial class DataverseSettingsEndpoints
         return new EnvironmentView(
             info.Name, info.DisplayName, info.Stage, info.Url, opts?.TenantId, opts?.ClientId,
             hasSecret, hasSecret && info.Kind != DataverseEnvironmentOptions.SampleKind ? Mask : null,
-            info.Source, saved is not null, info.IsConfigured, info.IsDefault, saved?.UpdatedAt);
+            info.Source, saved is not null, info.IsConfigured, info.IsDefault, saved?.UpdatedAt,
+            opts?.PowerPagesSiteId, opts?.PowerPagesSiteName);
     }
 
     private static SavedDataverseEnvironment ToSaved(string name, EnvironmentInput body, string? protectedSecret) => new()

@@ -20,7 +20,8 @@ public sealed class DataverseConnector : IDataverseConnector, IDisposable
     public DataverseConnector(string? connectionString)
     {
         _connectionString = connectionString;
-        _client = new Lazy<ServiceClient>(Connect);
+        // PublicationOnly: a failed connect (e.g. a dropped token request) is retried next time instead of cached forever.
+        _client = new Lazy<ServiceClient>(Connect, LazyThreadSafetyMode.PublicationOnly);
     }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_connectionString);
@@ -276,6 +277,7 @@ public sealed class DataverseConnector : IDataverseConnector, IDisposable
     {
         if (!IsConfigured)
             throw new InvalidOperationException("Dataverse is not configured. Set Dataverse:ConnectionString or Dataverse:Environments.");
+        if (ServiceClient.MaxConnectionTimeout < TimeSpan.FromMinutes(10)) ServiceClient.MaxConnectionTimeout = TimeSpan.FromMinutes(10);
         var client = new ServiceClient(_connectionString);
         if (!client.IsReady)
             throw new InvalidOperationException($"Could not connect to Dataverse: {client.LastError}");

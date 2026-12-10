@@ -48,13 +48,29 @@ public sealed class ServiceClientRequestExecutor(string connectionString) : IDat
 {
     private readonly Lazy<ServiceClient> _client = new(() =>
     {
+        // Metadata calls (create table/column) can take minutes; the default client timeout is too short.
+        if (ServiceClient.MaxConnectionTimeout < TimeSpan.FromMinutes(10)) ServiceClient.MaxConnectionTimeout = TimeSpan.FromMinutes(10);
         var client = new ServiceClient(connectionString);
         if (!client.IsReady) throw new InvalidOperationException($"Could not connect to Dataverse: {client.LastError}");
         return client;
-    });
+    }, LazyThreadSafetyMode.PublicationOnly); // a failed connect is retried next time, not cached
 
-    public Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct) =>
-        _client.Value.ExecuteAsync(request, ct);
+    /// <summary>Reads are retried on dropped connections (seen as "The response ended prematurely"); writes are not.</summary>
+    public async Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct)
+    {
+        var isRead = request.RequestName.StartsWith("Retrieve", StringComparison.Ordinal) || request.RequestName == "WhoAmI";
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await _client.Value.ExecuteAsync(request, ct);
+            }
+            catch (Exception ex) when (isRead && attempt < 3 && !ct.IsCancellationRequested && DataverseDeploymentTarget.IsTransient(ex))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
+            }
+        }
+    }
 
     public void Dispose()
     {

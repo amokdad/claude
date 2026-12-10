@@ -119,8 +119,8 @@ public class DataverseTargetTests
         await target.CompleteAsync(Env, default);
 
         Assert.Equal("TradeLicenseRenewal", Assert.Single(exec.Sent.OfType<CreateEntityRequest>())["SolutionUniqueName"]);
-        Assert.IsType<UpdateRequest>(exec.Sent.Last(r => r is not PublishAllXmlRequest)); // env var exists -> update
-        Assert.IsType<PublishAllXmlRequest>(exec.Sent.Last());
+        Assert.Contains(exec.Sent, r => r is UpdateRequest u && u.Target.LogicalName == "environmentvariabledefinition"); // env var exists -> update
+        Assert.Contains(exec.Sent, r => r is PublishAllXmlRequest);
     }
 
     [Fact]
@@ -211,5 +211,21 @@ public class DataverseTargetTests
         var e = new EntityMetadata { LogicalName = name };
         typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.Attributes))!.SetValue(e, attributes);
         return e;
+    }
+}
+
+public class PortalPublisherTests
+{
+    [Fact]
+    public void Form_xml_has_one_row_per_known_column()
+    {
+        var xml = Vsd.Infrastructure.Deployment.Dataverse.DataversePortalPublisher.FormXml(
+            [new("main", "Details", [new("vsd_email", "Email"), new("vsd_message", "Message", ReadOnly: true), new("vsd_unknown", "Gone")])],
+            new Dictionary<string, string> { ["vsd_email"] = "String", ["vsd_message"] = "Memo" });
+        var doc = System.Xml.Linq.XDocument.Parse(xml);
+        var controls = doc.Descendants("control").ToList();
+        Assert.Equal(["vsd_email", "vsd_message"], controls.Select(c => (string)c.Attribute("datafieldname")!));
+        Assert.Equal("{E0DECE4B-6FC8-4a8f-A065-082708572369}", (string)controls[1].Attribute("classid")!);
+        Assert.Equal("true", (string)controls[1].Attribute("disabled")!);
     }
 }
