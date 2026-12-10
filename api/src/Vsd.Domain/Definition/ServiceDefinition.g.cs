@@ -1354,6 +1354,14 @@ namespace Vsd.Domain.Definition
 
     public partial class Transition
     {
+        /// <summary>
+        /// Actions run when the transition is taken, after the source step's onExit and before the
+        /// target's onEnter.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("actions")]
+        public List<ActionInvocation> Actions { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("condition")]
         public Condition Condition { get; set; }
