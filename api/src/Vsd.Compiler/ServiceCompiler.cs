@@ -14,6 +14,9 @@ public sealed class ServiceCompiler(IEnumerable<IArtifactGenerator> generators)
         if (issues.Any(i => i.Severity == IssueSeverity.Error))
             return new CompilationResult(false, issues, [], []);
 
+        // Case table and owned columns implied by the forms (a service designed from scratch has no data model yet).
+        definition = ImplicitDataModel.Complete(definition);
+
         var outputs = generators
             .Where(g => targets is null || targets.Count == 0 || targets.Contains(g.Target, StringComparer.OrdinalIgnoreCase))
             .Select(g => g.Compile(definition))

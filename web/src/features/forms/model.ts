@@ -70,7 +70,7 @@ export function uniqueId(base: string, taken: Iterable<string>): string {
 export const allFields = (form: Form): Field[] => form.sections.flatMap((s) => s.fields);
 
 export function publisherPrefix(def: ServiceDefinition): string {
-  return def.data?.publisherPrefix ?? 'new';
+  return def.data?.publisherPrefix ?? 'vsd'; // same default as the API (Naming.Prefix)
 }
 
 /** Owned column name proposed for a field id, e.g. `vsd_renewalperiod`. */

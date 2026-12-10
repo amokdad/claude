@@ -48,6 +48,8 @@ public sealed class ServiceClientRequestExecutor(string connectionString) : IDat
 {
     private readonly Lazy<ServiceClient> _client = new(() =>
     {
+        // Metadata calls (create table/column) can take minutes; the default client timeout is too short.
+        if (ServiceClient.MaxConnectionTimeout < TimeSpan.FromMinutes(10)) ServiceClient.MaxConnectionTimeout = TimeSpan.FromMinutes(10);
         var client = new ServiceClient(connectionString);
         if (!client.IsReady) throw new InvalidOperationException($"Could not connect to Dataverse: {client.LastError}");
         return client;

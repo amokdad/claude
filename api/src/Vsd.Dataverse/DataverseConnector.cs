@@ -276,6 +276,7 @@ public sealed class DataverseConnector : IDataverseConnector, IDisposable
     {
         if (!IsConfigured)
             throw new InvalidOperationException("Dataverse is not configured. Set Dataverse:ConnectionString or Dataverse:Environments.");
+        if (ServiceClient.MaxConnectionTimeout < TimeSpan.FromMinutes(10)) ServiceClient.MaxConnectionTimeout = TimeSpan.FromMinutes(10);
         var client = new ServiceClient(_connectionString);
         if (!client.IsReady)
             throw new InvalidOperationException($"Could not connect to Dataverse: {client.LastError}");

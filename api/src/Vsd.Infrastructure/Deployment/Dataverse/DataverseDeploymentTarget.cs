@@ -138,9 +138,59 @@ public sealed class DataverseDeploymentTarget(
                 catch (Exception) { await Executor.ExecuteAsync(DataverseMetadataMapper.UpdateOption(insert), ct); }
                 continue;
             }
-            await Executor.ExecuteAsync(request, ct);
+            await ExecuteMetadataAsync(request, ct);
         }
     }
+
+    /// <summary>
+    /// Creating a table or column can outlast the HTTP request (Dataverse keeps working after the client gives up).
+    /// On a transport error or timeout, wait for the component to appear instead of failing, then carry on.
+    /// </summary>
+    private async Task ExecuteMetadataAsync(OrganizationRequest request, CancellationToken ct)
+    {
+        try
+        {
+            await Executor.ExecuteAsync(request, ct);
+        }
+        catch (Exception ex) when (IsTransient(ex) && !ct.IsCancellationRequested && Probe(request) is { } probe)
+        {
+            var deadline = DateTimeOffset.UtcNow.AddMinutes(10);
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15), ct);
+                try
+                {
+                    await Executor.ExecuteAsync(probe, ct);
+                    return; // it was created after all
+                }
+                catch (Exception) when (!ct.IsCancellationRequested)
+                {
+                    // not there yet
+                }
+            }
+            throw;
+        }
+    }
+
+    internal static bool IsTransient(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+            if (e is HttpRequestException or TimeoutException or TaskCanceledException or IOException or System.Net.Sockets.SocketException
+                || e.Message.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+                || e.Message.Contains("error occurred while sending the request", StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
+    /// <summary>A read that succeeds once the component a create request makes exists.</summary>
+    internal static OrganizationRequest? Probe(OrganizationRequest request) => request switch
+    {
+        CreateEntityRequest e => new RetrieveEntityRequest { LogicalName = e.Entity.LogicalName, EntityFilters = EntityFilters.Entity },
+        CreateAttributeRequest a => new RetrieveAttributeRequest { EntityLogicalName = a.EntityName, LogicalName = a.Attribute.LogicalName },
+        CreateOptionSetRequest o => new RetrieveOptionSetRequest { Name = o.OptionSet.Name },
+        CreateOneToManyRequest r => new RetrieveRelationshipRequest { Name = r.OneToManyRelationship.SchemaName },
+        _ => null,
+    };
 
     private IDataverseRequestExecutor Executor => _executor ?? throw new InvalidOperationException("BeginAsync was not called.");
 

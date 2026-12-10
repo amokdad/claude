@@ -248,6 +248,8 @@ public sealed class DeploymentService(
                     await Log($"Skipped delete of {change.Kind} {change.Key} (destructive changes not allowed)", "warning");
                     continue;
                 }
+                if (IsSlowKind(change.Kind) && change.Action == ChangeAction.Create)
+                    await Log($"Creating {change.Kind} {change.Key} (Dataverse can take a few minutes)...");
                 await target.ApplyAsync(info, change, byId.GetValueOrDefault(change.Id), ct);
                 applied[change.Action] = applied.GetValueOrDefault(change.Action) + 1;
                 var verb = change.Action switch { ChangeAction.Create => "Created", ChangeAction.Update => "Updated", _ => "Deleted" };
@@ -289,11 +291,25 @@ public sealed class DeploymentService(
         {
             job.Status = JobStatuses.Failed;
             job.FinishedAt = DateTimeOffset.UtcNow;
-            job.Error = ex.Message.Length > 4000 ? ex.Message[..4000] : ex.Message;
+            var message = Describe(ex);
+            job.Error = message.Length > 4000 ? message[..4000] : message;
             await Log($"Failed: {job.Error}", "error");
             audit.Add(job.RequestedBy ?? "system", job.ServiceKey, job.Version, "deployFailed", $"{env.Name}: {job.Error}");
             await db.SaveChangesAsync(CancellationToken.None);
         }
+    }
+
+    private static bool IsSlowKind(string kind) => kind is "table" or "relationship" or "choice";
+
+    /// <summary>The exception and its inner exceptions, e.g. "An error occurred while sending the request. -> The SSL connection could not be established".</summary>
+    internal static string Describe(Exception ex)
+    {
+        var parts = new List<string>();
+        for (var e = ex; e is not null && parts.Count < 6; e = e.InnerException)
+            if (!string.IsNullOrWhiteSpace(e.Message) && !parts.Contains(e.Message)) parts.Add(e.Message);
+        if (ex is AggregateException agg)
+            foreach (var inner in agg.InnerExceptions.Skip(1).Take(3)) parts.Add(inner.Message);
+        return string.Join(" -> ", parts);
     }
 
     public async Task<DeploymentJobRecord?> GetJobAsync(Guid id, CancellationToken ct = default)
