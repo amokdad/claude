@@ -13,6 +13,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Vsd.Runtime.Engine\Vsd.Runtime.Engine.csproj" />
+    <!-- End-to-end: the designer's compiler and simulator produce what the runtime reads. -->
+    <ProjectReference Include="..\..\api\src\Vsd.Compiler\Vsd.Compiler.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Vsd.Runtime.Plugins\**\*.cs" Exclude="..\Vsd.Runtime.Plugins\obj\**;..\Vsd.Runtime.Plugins\bin\**" LinkBase="Plugins" />

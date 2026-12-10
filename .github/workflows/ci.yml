@@ -45,6 +45,19 @@ jobs:
       - run: dotnet restore Vsd.slnx
       - run: dotnet build Vsd.slnx --no-restore -c Release
       - run: dotnet test Vsd.slnx --no-build -c Release --logger "console;verbosity=normal"
+        env: { VSD_SOLUTION_OUT: "${{ github.workspace }}/out/solutions" }
+      # The sample's solution zips must round-trip through the Power Platform CLI (unpack + pack).
+      - name: Check solution zips with pac
+        working-directory: out/solutions
+        run: |
+          dotnet tool install --global Microsoft.PowerApps.CLI.Tool
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          pac telemetry disable
+          pac solution unpack --zipfile TradeLicenseRenewal_1_2_0_0.zip --folder unmanaged --packagetype Unmanaged
+          pac solution pack --zipfile repacked.zip --folder unmanaged --packagetype Unmanaged
+          pac solution unpack --zipfile TradeLicenseRenewal_1_2_0_0_managed.zip --folder managed --packagetype Managed
+      - uses: actions/upload-artifact@v4
+        with: { name: solution-zips, path: "out/solutions/*.zip" }
 
   runtime:
     name: Runtime plug-ins (net462)
