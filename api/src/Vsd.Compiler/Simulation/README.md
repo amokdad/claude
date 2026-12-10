@@ -4,12 +4,14 @@
 returns a step-by-step trace (assignee, outcome, rules with actual values, actions fired, SLA due dates).
 Nothing is persisted. API: `POST /api/simulations/run` with `{ "definition": {...}, "input": {...} }`.
 
-## Rules/ is shared with the Dataverse runtime
+## The rules core is shared with the Dataverse runtime
 
-`Rules/` is BCL-only and compiles on net462, so `runtime/` can source-link it instead of re-implementing it:
+The rules core lives in its own netstandard2.0 project, `api/src/Vsd.Rules` (namespace
+`Vsd.Compiler.Simulation.Rules`). The compiler and `runtime/Vsd.Runtime.Engine` reference it; the net462
+plug-in assembly source-links the same files so it still registers as a single assembly:
 
 ```xml
-<Compile Include="..\..\api\src\Vsd.Compiler\Simulation\Rules\*.cs" LinkBase="Rules" />
+<Compile Include="..\..\api\src\Vsd.Rules\*.cs" LinkBase="Rules" />
 ```
 
 Keep it portable: no System.Text.Json, records, `init`, tuples, ranges or .NET Core-only APIs.

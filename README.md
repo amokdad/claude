@@ -28,27 +28,53 @@ runtime by Dataverse plug-ins reading config tables.
 | `api/src/Vsd.Domain` | Domain entities + **generated** C# definition models (`Definition/ServiceDefinition.g.cs`) |
 | `api/src/Vsd.Infrastructure` | EF Core persistence. SQLite now, SQL Server by config |
 | `api/src/Vsd.Dataverse` | Dataverse connector (`Microsoft.PowerPlatform.Dataverse.Client`) |
+| `api/src/Vsd.Rules` | Portable rules core (netstandard2.0): values, conditions, expressions, durations, calendars. Used by the simulator **and** the runtime plug-ins |
 | `api/src/Vsd.Compiler` | Semantic validator + generators (`Generators/Dataverse`, `Generators/PowerPages`) |
 | `api/src/Vsd.Api` | Minimal API host, endpoints grouped per workstream in `Endpoints/` |
 | `api/tests/Vsd.Tests` | xUnit: models, validator, compiler, API integration (SQLite temp DB) |
 | `runtime/` | Dataverse plug-in assembly (net462), transition engine stub |
 
-## Getting started
+## Run everything locally
 
-Prerequisites: Node 22+, .NET SDK 10.
+Prerequisites: **.NET SDK 10**, **Node 22+**. No Dataverse tenant is needed: the designer, simulator, planner and
+deploy jobs work against **simulated** Dev/Test/Prod environments stored in the local SQLite database.
 
 ```bash
-# API  (http://localhost:5080, seeds the samples into vsd.db on first run)
+# 1. API: http://localhost:5080 (OpenAPI at /openapi/v1.json). Creates api/src/Vsd.Api/vsd.db and seeds samples/.
 cd api && dotnet run --project src/Vsd.Api
 
-# Web  (http://localhost:5173, proxies /api to :5080; works offline with the bundled sample)
+# 2. Web designer: http://localhost:5173 (proxies /api to :5080; also opens the bundled sample offline)
 cd web && npm ci && npm run dev
 
-# Schema: validate samples and regenerate TS + C# types after editing the schema
-cd schema && npm ci && npm run validate && npm run generate
+# 3. Runtime plug-ins (net462 build works on Linux/macOS through reference assemblies)
+dotnet build runtime/Vsd.Runtime.slnx
 ```
 
-Tests: `cd web && npm test` · `cd api && dotnet test Vsd.slnx` · `cd schema && npm run check`.
+A full round trip with the reference sample, **Trade License Renewal**:
+
+1. Open the designer → *Journey / Forms / Rules / Org / Data* tabs edit the definition.
+2. *Simulate*: pick sample inputs and outcomes, see the path, assignees, SLA dates and fees.
+3. *Versions*: move 1.2.0 Draft → InReview → Approved → Published (publish checks run here).
+4. *Deploy*: choose **Dev (simulated)** → *Plan* shows creates/updates/warnings → *Deploy* runs a job with logs.
+   Plan again and it shows no changes. *Export* downloads the bundle or just the importable solution zip.
+
+Or from a shell (pipelines do the same):
+
+```bash
+curl -X POST "localhost:5080/api/services/tradeLicenseRenewal/versions/1.2.0/plan?environment=dev"
+curl -X POST "localhost:5080/api/services/tradeLicenseRenewal/versions/1.2.0/deploy?wait=true" \
+     -H "content-type: application/json" -d '{"environment":"dev","acknowledgeWarnings":true}'
+curl -o TradeLicenseRenewal_1_2_0_0.zip \
+     "localhost:5080/api/services/tradeLicenseRenewal/versions/1.2.0/export?format=solution"
+```
+
+Tests: `cd web && npm run typecheck && npm test` · `cd api && dotnet test Vsd.slnx` ·
+`dotnet test runtime/Vsd.Runtime.slnx` · `cd schema && npm ci && npm run check`.
+The end-to-end tests live in `api/tests/Vsd.Tests/EndToEnd/` (save → validate → simulate → plan → deploy → export) and
+`runtime/Vsd.Runtime.Tests/EndToEnd/` (compiled config row → real plug-ins run the case on the path the simulator
+predicted). CI also round-trips the sample's solution zips through `pac solution unpack/pack`.
+
+Schema changes: edit `schema/service-definition.schema.json` → `cd schema && npm run validate && npm run generate`.
 
 ### Database: SQLite now, SQL Server later
 
@@ -60,34 +86,90 @@ Provider is configuration only (`Vsd.Infrastructure/DependencyInjection.cs`):
 ```
 
 See `api/src/Vsd.Api/appsettings.SqlServer.json.example`. The model avoids provider-specific types.
-The DB is created with `EnsureCreated` for now; before the first shared environment, switch to EF
-migrations (one migrations set per provider).
+The DB is created with `EnsureCreated` for now: **delete `vsd.db` after pulling schema changes** (new tables are not
+added to an existing file). Before the first shared environment, switch to EF migrations (one set per provider).
 
-### Dataverse
+## Deploy to a real Dataverse Dev environment
 
-Set `Dataverse:ConnectionString` via user-secrets or environment variable (never commit it):
+### One-time setup
 
-```bash
-cd api/src/Vsd.Api
-dotnet user-secrets init
-dotnet user-secrets set "Dataverse:ConnectionString" "AuthType=ClientSecret;Url=https://<org>.crm.dynamics.com;ClientId=...;ClientSecret=..."
-```
+1. **Environment**: a Power Platform environment with Dataverse (and Power Pages if you use the portal channel).
+2. **App registration** (Entra ID): create one, add a client secret, then in the Power Platform admin center add it
+   as an **application user** of the environment with the *System Customizer* role (metadata + rows).
+3. **Publisher**: create a publisher with prefix `vsd` (Settings → Customizations → Publishers). Deploys never
+   create publishers.
+4. **Connect the designer**: in the web app open **Settings** (header) → *Add environment* → URL, tenant id, client
+   id and secret → *Test connection*. The secret is encrypted with ASP.NET Core Data Protection in
+   `App_Data/dataverse-environments.json` and never shown again. Or configure it on the API instead (secrets via
+   user-secrets or environment variables, never in appsettings):
 
-`GET /api/dataverse/status`, `/whoami`, `/tables`.
+   ```bash
+   cd api/src/Vsd.Api
+   dotnet user-secrets init
+   dotnet user-secrets set "Dataverse:DefaultEnvironment" "dvdev"
+   dotnet user-secrets set "Dataverse:Environments:dvdev:DisplayName" "Dev (Dataverse)"
+   dotnet user-secrets set "Dataverse:Environments:dvdev:Stage" "dev"
+   dotnet user-secrets set "Dataverse:Environments:dvdev:Url" "https://<org>.crm4.dynamics.com"
+   dotnet user-secrets set "Dataverse:Environments:dvdev:TenantId" "<tenant-guid>"
+   dotnet user-secrets set "Dataverse:Environments:dvdev:ClientId" "<app-guid>"
+   dotnet user-secrets set "Dataverse:Environments:dvdev:ClientSecret" "<secret>"
+   ```
 
-## API surface (v0)
+   Check it: `GET /api/dataverse/status` and `/api/dataverse/whoami`. The environment appears in the Deploy tab next to
+   the simulated ones. Test/Prod stages are protected (only Approved/Published versions deploy).
+5. **Runtime plug-ins**: sign and register once per environment.
+
+   ```bash
+   cd runtime/Vsd.Runtime.Plugins && sn -k vsd.snk     # then SignAssembly=true, AssemblyOriginatorKeyFile=vsd.snk
+   dotnet build ../Vsd.Runtime.slnx -c Release
+   pac auth create --environment https://<org>.crm4.dynamics.com
+   pac tool prt   # Plug-in Registration Tool: register bin/Release/net462/Vsd.Runtime.Plugins.dll
+   ```
+
+   Register the steps in `runtime/docs/config-tables.md` (StartCase, WorkItem, ActionRequestCallback, PublishVersion,
+   and the `vsd_ProcessDueTimers` custom API) and schedule the timer call (Power Automate recurrence). Run the steps as
+   an application user with the generated **VSD runtime** security role.
+
+### Each deploy
+
+1. *Deploy* tab → environment **Dev (Dataverse)** → *Plan*. The plan reads live tables, columns and choices; bound
+   items (existing tables/roles) must exist, and drift since the last deploy shows as warnings.
+2. *Deploy*. The job creates/updates the solution record, choices, tables, columns, relationships, the runtime
+   tables (`vsd_serviceconfig`, `vsd_workflowinstance`, `vsd_workitem`, `vsd_auditlog`, `vsd_actionrequest`,
+   `vsd_runtimecounter`, created on the first deploy), environment variables and the version's `vsd_serviceconfig` row,
+   then publishes. Additive only: deletes of tables/columns/choices/relationships need `allowDestructive`.
+3. Items the job lists as "via solution" (model-driven app, forms, views, BPF, security roles, Power Pages content)
+   are applied with the exported package:
+
+   ```bash
+   unzip tradeLicenseRenewal_1_2_0_unmanaged.zip -d pkg && cd pkg       # Export in the Deploy tab
+   pac solution import --path TradeLicenseRenewal_1_2_0_0.zip --settings-file deployment-settings.json --async
+   pac pages upload --path artifacts/powerpages/tradeLicenseRenewal
+   ```
+
+4. Set the environment variable `vsd_tradelicenserenewal_activeversion` to the version new cases should start on.
+   Cases already running keep the version they started on (see the in-flight policy).
+
+For Test/Prod, promote the solution exported from Dev as managed (`pac solution export --managed`) rather than
+deploying from the designer directly.
+
+## API surface
 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | liveness |
-| GET | `/api/services` | catalog with versions |
-| GET | `/api/services/{key}` | latest definition |
-| GET/PUT | `/api/services/{key}/versions/{version}` | read / save a version (published versions are immutable) |
+| GET | `/api/services`, `/api/services/{key}` | catalog with versions, latest definition |
+| GET/PUT | `/api/services/{key}/versions/{version}` | read / save a version (only Draft/InReview are editable) |
 | POST | `/api/definitions/validate` | semantic validation → issues |
-| POST | `/api/definitions/compile?targets=dataverse,powerpages` | run generators → artifacts |
+| POST | `/api/definitions/compile?targets=&format=zip\|solution&managed=` | generators → artifacts, bundle or solution zip |
+| POST | `/api/simulations/run` | simulate a sample application → trace |
+| POST | `/api/services/{key}/versions/{v}/plan?environment=`, `/deploy[?wait=true]` | plan and deploy jobs |
+| GET | `/api/services/{key}/versions/{v}/export?managed=&format=solution` | deployment bundle or importable solution |
+| GET | `/api/environments`, `/api/deployments[/{id}]` | environments, jobs with logs |
 | GET | `/api/dataverse/status`, `/whoami`, `/tables` | Dataverse connectivity |
 
-OpenAPI at `/openapi/v1.json` in Development.
+Versions, diff and audit endpoints: [`api/src/Vsd.Compiler/README.md`](api/src/Vsd.Compiler/README.md). OpenAPI at
+`/openapi/v1.json` in Development.
 
 ## The service definition (contract)
 

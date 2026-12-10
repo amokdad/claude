@@ -124,6 +124,58 @@ public class DataverseTargetTests
     }
 
     [Fact]
+    public async Task Config_row_is_created_then_updated_by_service_and_version()
+    {
+        Entity? stored = null;
+        var exec = new FakeExecutor
+        {
+            Handler = r => r is RetrieveMultipleRequest
+                ? new RetrieveMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection(stored is null ? [] : [new Entity("vsd_serviceconfig", stored.Id)]) } }
+                : new OrganizationResponse(),
+        };
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => exec);
+        var desired = Components();
+        Assert.True(((IDeploymentTarget)target).CanApply("configRecord"));
+        var record = desired.Single(c => c.Kind == "configRecord");
+        Assert.Contains("table:vsd_serviceconfig", record.DependsOn!);
+
+        await target.BeginAsync(Env, desired, default);
+        await target.ApplyAsync(Env, Create(record), record, default);
+        var create = Assert.IsType<CreateRequest>(exec.Sent.Last());
+        Assert.Equal("vsd_serviceconfig", create.Target.LogicalName);
+        Assert.Equal("tradeLicenseRenewal", create.Target["vsd_servicekey"]);
+        Assert.Equal("1.2.0", create.Target["vsd_serviceversion"]);
+        Assert.Equal("vsd_serviceversion", create.Target["vsd_caseversioncolumn"]);
+        Assert.False(create.Target.Contains("vsd_retainonremoval"));
+        Assert.Equal("tradeLicenseRenewal", DefinitionJson.Parse((string)create.Target["vsd_definition"]).Metadata.Id);
+
+        stored = new Entity("vsd_serviceconfig", Guid.NewGuid());
+        await target.ApplyAsync(Env, Create(record), record, default);
+        Assert.Equal(stored.Id, Assert.IsType<UpdateRequest>(exec.Sent.Last()).Target.Id);
+    }
+
+    [Fact]
+    public void Runtime_tables_ship_with_every_service_and_match_the_config_row()
+    {
+        var all = Components();
+        var tables = all.Where(c => c.Kind == "table").Select(c => c.Key).ToHashSet();
+        foreach (var t in new[] { "vsd_serviceconfig", "vsd_workflowinstance", "vsd_workitem", "vsd_auditlog", "vsd_actionrequest", "vsd_runtimecounter" })
+            Assert.Contains(t, tables);
+        Assert.DoesNotContain(all, c => c.Kind == "configTable");
+
+        // Every column the config row writes exists on vsd_serviceconfig.
+        var columns = all.Where(c => c.Kind == "column" && c.Key.StartsWith("vsd_serviceconfig.")).Select(c => c.Key["vsd_serviceconfig.".Length..]).ToHashSet();
+        var row = Vsd.Compiler.Generators.Runtime.RuntimePlatform.ToColumns(all.Single(c => c.Kind == "configRecord"));
+        Assert.All(row.Keys.Where(k => k != "vsd_name"), k => Assert.Contains(k, columns));
+        var definition = all.Single(c => c.Key == "vsd_serviceconfig.vsd_definition");
+        Assert.Equal(1_048_576, (int)definition.Spec["maxLength"]!);
+
+        // createRecord with relateToCase gets the vsd_workflowinstanceid lookup the runtime sets.
+        Assert.Contains(all, c => c.Kind == "relationship" && c.Key == "vsd_workflowinstance_vsd_licenserenewal");
+        Assert.Contains(all, c => c.Kind == "relationship" && c.Key == "vsd_workflowinstance_vsd_workitem");
+    }
+
+    [Fact]
     public async Task Live_state_reads_columns_as_partial_specs_for_drift()
     {
         var exec = new FakeExecutor

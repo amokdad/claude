@@ -5,6 +5,7 @@
     <Project Path="src/Vsd.Dataverse/Vsd.Dataverse.csproj" />
     <Project Path="src/Vsd.Domain/Vsd.Domain.csproj" />
     <Project Path="src/Vsd.Infrastructure/Vsd.Infrastructure.csproj" />
+    <Project Path="src/Vsd.Rules/Vsd.Rules.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Vsd.Tests/Vsd.Tests.csproj" />

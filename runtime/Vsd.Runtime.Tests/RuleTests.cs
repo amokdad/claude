@@ -20,6 +20,7 @@ namespace Vsd.Runtime.Tests
             public object Resolve(string path) => path != null && _values.TryGetValue(path, out var v) ? v : null;
 
             public DateTime NowUtc => new DateTime(2026, 12, 7, 6, 0, 0, DateTimeKind.Utc);
+            public DateTime Now => NowUtc;
         }
 
         private static bool Eval(string conditionJson, Dictionary<string, object> values = null)

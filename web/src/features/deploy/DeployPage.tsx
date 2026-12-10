@@ -199,6 +199,9 @@ export function DeployPage() {
             <Button as="a" href={deployApi.exportUrl(key, version, true)} disabled={offline}>
               {L(lang, 'Export managed', 'تصدير مُدار')}
             </Button>
+            <Button as="a" href={deployApi.exportUrl(key, version, false, true)} disabled={offline}>
+              {L(lang, 'Solution zip (pac import)', 'ملف الحل (pac import)')}
+            </Button>
           </div>
           {busy === 'plan' && <ProgressBar />}
           {!p && busy !== 'plan' && (

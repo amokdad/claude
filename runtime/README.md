@@ -16,6 +16,7 @@ dotnet test runtime/Vsd.Runtime.slnx
 ```
 
 - [docs/semantics.md](docs/semantics.md): rule, transition, join, approval, assignment and SLA semantics (shared with the simulator).
+- Rules are not re-implemented here: `Vsd.Runtime.Engine` and the plug-in assembly use the simulator's portable rules core (`api/src/Vsd.Rules`: project reference for the engine, source link for the plug-in assembly); `Rules/RuleValues.cs` only adapts runtime JSON to it and keeps dates in UTC.
 - [docs/config-tables.md](docs/config-tables.md): tables, plug-in registration, timer scheduling, Power Automate boundary.
 
 How a case runs: the portal or back office creates a `vsd_workflowinstance` → `StartCasePlugin` pins the active

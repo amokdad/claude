@@ -20,7 +20,8 @@ public static class DefinitionEndpoints
         });
 
         // ?targets=dataverse,modeldriven,powerpages,alm,runtime (default: all)
-        // ?format=zip returns a solution package (add &managed=true for managed), so a pipeline can compile a
+        // ?format=zip returns the deployment bundle, ?format=solution only the importable solution zip (add &managed=true
+        // for managed), so a pipeline can compile a
         // definition file from source control without the designer database.
         g.MapPost("/compile", async (HttpRequest req, ServiceCompiler compiler, string? targets, string? format, bool? managed, CancellationToken ct) =>
         {
@@ -29,6 +30,8 @@ public static class DefinitionEndpoints
             var list = targets?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             var result = compiler.Compile(def, list);
             if (!result.Success) return Results.UnprocessableEntity(result);
+            if (string.Equals(format, "solution", StringComparison.OrdinalIgnoreCase))
+                return Results.File(SolutionPackager.SolutionZip(def, result, managed ?? false), "application/zip", SolutionPackager.SolutionZipName(def, result, managed ?? false));
             if (string.Equals(format, "zip", StringComparison.OrdinalIgnoreCase))
             {
                 var isManaged = managed ?? false;

@@ -4,6 +4,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Vsd.Domain\Vsd.Domain.csproj" />
+    <ProjectReference Include="..\Vsd.Rules\Vsd.Rules.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Vsd.Tests" />

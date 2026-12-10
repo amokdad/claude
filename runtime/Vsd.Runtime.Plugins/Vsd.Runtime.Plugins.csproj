@@ -15,6 +15,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Vsd.Runtime.Engine\**\*.cs" Exclude="..\Vsd.Runtime.Engine\obj\**;..\Vsd.Runtime.Engine\bin\**" LinkBase="Engine" />
+    <Compile Include="..\..\api\src\Vsd.Rules\*.cs" Exclude="..\..\api\src\Vsd.Rules\obj\**;..\..\api\src\Vsd.Rules\bin\**" LinkBase="Rules" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CrmSdk.CoreAssemblies" Version="9.0.2.60" />
