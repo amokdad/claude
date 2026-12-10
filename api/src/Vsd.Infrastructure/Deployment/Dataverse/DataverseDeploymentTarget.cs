@@ -160,6 +160,14 @@ public sealed class DataverseDeploymentTarget(
     /// </summary>
     private async Task ExecuteMetadataAsync(OrganizationRequest request, CancellationToken ct)
     {
+        if (Probe(request) is { } existing && await ExistsAsync(existing, ct))
+        {
+            // Every create is safe to run again: an earlier, interrupted deploy may have made the component (the live
+            // state does not read relationships at all), and creating it twice fails ("... is not unique").
+            await Progress($"{CreatedName(request)} already exists; kept as is.");
+            return;
+        }
+
         try
         {
             await Executor.ExecuteAsync(request, ct);
@@ -194,6 +202,30 @@ public sealed class DataverseDeploymentTarget(
         return false;
     }
 
+    internal static string CreatedName(OrganizationRequest request) => request switch
+    {
+        CreateEntityRequest e => $"Table {e.Entity.LogicalName}",
+        CreateAttributeRequest a => $"Column {a.EntityName}.{a.Attribute.LogicalName}",
+        CreateOptionSetRequest o => $"Choice {o.OptionSet.Name}",
+        CreateOneToManyRequest r => $"Relationship {r.OneToManyRelationship.SchemaName}",
+        CreateManyToManyRequest m => $"Relationship {m.ManyToManyRelationship.SchemaName}",
+        _ => request.RequestName,
+    };
+
+    /// <summary>True when a metadata read returns the component; a not-found fault (or any read error) means create it.</summary>
+    private async Task<bool> ExistsAsync(OrganizationRequest probe, CancellationToken ct)
+    {
+        try
+        {
+            var response = await Executor.ExecuteAsync(probe, ct);
+            return response.Results.Values.Any(v => v is not null);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     /// <summary>A read that succeeds once the component a create request makes exists.</summary>
     internal static OrganizationRequest? Probe(OrganizationRequest request) => request switch
     {
@@ -201,6 +233,7 @@ public sealed class DataverseDeploymentTarget(
         CreateAttributeRequest a => new RetrieveAttributeRequest { EntityLogicalName = a.EntityName, LogicalName = a.Attribute.LogicalName },
         CreateOptionSetRequest o => new RetrieveOptionSetRequest { Name = o.OptionSet.Name },
         CreateOneToManyRequest r => new RetrieveRelationshipRequest { Name = r.OneToManyRelationship.SchemaName },
+        CreateManyToManyRequest m => new RetrieveRelationshipRequest { Name = m.ManyToManyRelationship.SchemaName },
         _ => null,
     };
 
