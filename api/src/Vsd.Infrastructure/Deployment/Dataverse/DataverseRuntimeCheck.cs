@@ -2,6 +2,7 @@ using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Query;
 using Vsd.Domain.Definition;
+using ConditionOperator = Microsoft.Xrm.Sdk.Query.ConditionOperator;
 
 namespace Vsd.Infrastructure.Deployment.Dataverse;
 
