@@ -248,13 +248,48 @@ public sealed class DataverseDeploymentTarget(
     {
         var publisher = new DataversePortalPublisher(Executor, _solution, Progress);
         await publisher.PublishFormsAsync(_desired, ct);
-        await Progress("Publishing customizations...");
-        await Executor.ExecuteAsync(new PublishAllXmlRequest(), ct);
+        await PublishAsync(ct);
         if (Options(environment.Connection) is { PowerPagesSiteId: { } site } o)
             await publisher.PublishSiteAsync(site, o.PowerPagesSiteName, _desired, ct);
         else if (_desired.Any(c => c.Target == "powerpages"))
             await Progress("No Power Pages site chosen for this environment (Settings): portal content was not published.");
     }
+
+    /// <summary>
+    /// Publishes only this service's tables (their forms and views), which is far quicker than PublishAll. Publishing
+    /// keeps running in Dataverse when the connection drops (seen after 60 s on a real environment), so a transport
+    /// error is logged and the deploy carries on to the portal step instead of failing.
+    /// </summary>
+    private async Task PublishAsync(CancellationToken ct)
+    {
+        var tables = PublishTables(_desired);
+        await Progress(tables.Count == 0 ? "Publishing customizations..." : $"Publishing {string.Join(", ", tables)}...");
+        OrganizationRequest publish = tables.Count == 0
+            ? new PublishAllXmlRequest()
+            : new PublishXmlRequest { ParameterXml = PublishXml(tables) };
+        try
+        {
+            await Executor.ExecuteAsync(publish, ct);
+        }
+        catch (Exception ex) when (IsTransient(ex) && !ct.IsCancellationRequested)
+        {
+            await Progress($"The connection dropped while publishing ({ex.Message}). Dataverse finishes publishing on its own; continuing.");
+        }
+    }
+
+    /// <summary>Tables this deploy wrote forms for or owns.</summary>
+    internal static List<string> PublishTables(IReadOnlyList<DeploymentComponent> desired) =>
+        desired.Where(c => (c.Kind == "table" && !c.IsBound) || (c.Kind == "form" && c.Target == "modeldriven") || c.Kind is "basicForm" or "multistepForm")
+            .Select(c => c.Kind == "table" ? (string?)c.Spec["logicalName"] ?? c.Key : (string?)c.Spec["table"])
+            .OfType<string>()
+            .Where(t => !RuntimePlatform.IsPlatformTable(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+    internal static string PublishXml(IEnumerable<string> tables) =>
+        new System.Xml.Linq.XElement("importexportxml",
+            new System.Xml.Linq.XElement("entities", tables.Select(t => new System.Xml.Linq.XElement("entity", t)))).ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
 
     private async Task<Entity?> FindAsync(string table, string column, string value, CancellationToken ct, params string[] columns)
     {

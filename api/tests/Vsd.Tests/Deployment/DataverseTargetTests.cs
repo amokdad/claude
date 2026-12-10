@@ -122,7 +122,7 @@ public class DataverseTargetTests
 
         Assert.Equal("TradeLicenseRenewal", Assert.Single(exec.Sent.OfType<CreateEntityRequest>())["SolutionUniqueName"]);
         Assert.Contains(exec.Sent, r => r is UpdateRequest u && u.Target.LogicalName == "environmentvariabledefinition"); // env var exists -> update
-        Assert.Contains(exec.Sent, r => r is PublishAllXmlRequest);
+        Assert.Contains(exec.Sent, r => r is PublishXmlRequest p && p.ParameterXml.Contains("<entity>vsd_licenserenewal</entity>"));
     }
 
     [Fact]
@@ -160,6 +160,9 @@ public class DataverseTargetTests
         private readonly List<Entity> _rows = [];
         public List<OrganizationRequest> Sent { get; } = [];
 
+        /// <summary>Makes a request fail, e.g. a publish whose connection drops.</summary>
+        public Func<OrganizationRequest, Exception?> Fail { get; init; } = _ => null;
+
         public FakeEnvironment()
         {
             _rows.Add(new Entity("publisher", Guid.NewGuid()) { ["customizationprefix"] = "vsd" });
@@ -186,6 +189,7 @@ public class DataverseTargetTests
         public Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct)
         {
             Sent.Add(request);
+            if (Fail(request) is { } failure) throw failure;
             OrganizationResponse response = request switch
             {
                 CreateEntityRequest e => AddTable(e),
@@ -342,6 +346,43 @@ public class DataverseTargetTests
 
         await RunAsync(); // must not fail with "is not unique"
         Assert.DoesNotContain(env.Sent.Skip(firstRun), r => CreateKinds.Contains(r.GetType()));
+    }
+
+    [Fact]
+    public async Task Dropped_publish_connection_still_publishes_the_portal()
+    {
+        var env = new FakeEnvironment
+        {
+            Fail = r => r is PublishXmlRequest or PublishAllXmlRequest
+                ? new HttpRequestException("An error occurred while sending the request.", new IOException("The response ended prematurely."))
+                : null,
+        };
+        var log = new List<string>();
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => env)
+        {
+            Options = _ => new DataverseEnvironmentOptions { PowerPagesSiteId = FakeEnvironment.Site },
+            Progress = m => { log.Add(m); return Task.CompletedTask; },
+        };
+        var desired = Components();
+        var plan = DeploymentPlanner.Plan("svc", "1.2.0", "Dataverse", desired, [], LiveState.Unknown);
+        var byId = desired.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First());
+        await target.BeginAsync(Env, desired, default);
+        foreach (var change in DeploymentPlanner.ApplyOrder(plan, desired).Where(c => ((IDeploymentTarget)target).CanApply(c.Kind)))
+            await target.ApplyAsync(Env, change, byId.GetValueOrDefault(change.Id), default);
+
+        await target.CompleteAsync(Env, default); // must not throw
+
+        Assert.Contains(log, l => l.StartsWith("The connection dropped while publishing", StringComparison.Ordinal));
+        Assert.Contains(env.Sent, r => r is CreateRequest c && c.Target.LogicalName == "powerpagecomponent");
+    }
+
+    [Fact]
+    public void Publish_covers_the_service_tables_only()
+    {
+        var tables = DataverseDeploymentTarget.PublishTables(Components());
+        Assert.Contains("vsd_licenserenewal", tables);
+        Assert.DoesNotContain(tables, t => t.StartsWith("vsd_serviceconfig", StringComparison.Ordinal) || t == "vsd_workitem");
+        Assert.Equal("<importexportxml><entities><entity>a</entity><entity>b</entity></entities></importexportxml>", DataverseDeploymentTarget.PublishXml(["a", "b"]));
     }
 
     [Fact]
