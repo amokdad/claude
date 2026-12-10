@@ -24,10 +24,11 @@ public sealed class DataverseDeploymentTarget(
     public DataverseDeploymentTarget(IDataverseEnvironments environments, IDataverseRequestExecutorFactory executors)
         : this(name => environments.Get(name ?? environments.DefaultName ?? ""), executors.For)
     {
-        _options = name => environments.GetOptions(name ?? environments.DefaultName ?? "");
+        Options = name => environments.GetOptions(name ?? environments.DefaultName ?? "");
     }
 
-    private readonly Func<string?, DataverseEnvironmentOptions?> _options = _ => null;
+    /// <summary>Saved settings per environment (the chosen Power Pages site). Settable for tests.</summary>
+    internal Func<string?, DataverseEnvironmentOptions?> Options { get; init; } = _ => null;
     private IReadOnlyList<DeploymentComponent> _desired = [];
 
     /// <summary>Component kinds the target publishes in <see cref="CompleteAsync"/> rather than one by one.</summary>
@@ -249,7 +250,7 @@ public sealed class DataverseDeploymentTarget(
         await publisher.PublishFormsAsync(_desired, ct);
         await Progress("Publishing customizations...");
         await Executor.ExecuteAsync(new PublishAllXmlRequest(), ct);
-        if (_options(environment.Connection) is { PowerPagesSiteId: { } site } o)
+        if (Options(environment.Connection) is { PowerPagesSiteId: { } site } o)
             await publisher.PublishSiteAsync(site, o.PowerPagesSiteName, _desired, ct);
         else if (_desired.Any(c => c.Target == "powerpages"))
             await Progress("No Power Pages site chosen for this environment (Settings): portal content was not published.");
