@@ -16,6 +16,7 @@ import { AddRegular, DeleteRegular, EditRegular, PlugConnectedRegular } from '@f
 import { PageHeader } from '@/shared/PageHeader';
 import { useDefinition } from '@/state/DefinitionContext';
 import { dataverseStore } from '@/features/data/useDataverse';
+import { SitePicker } from './SitePicker';
 import { ApiError, settingsApi, type EnvironmentInput, type EnvironmentView, type TestResult } from './settingsApi';
 
 const L = {
@@ -322,6 +323,7 @@ export function SettingsPage() {
                   </>
                 )}
               </div>
+              {e.editable && <SitePicker env={e} lang={lang} onChanged={changed} />}
               {editing !== e.name && result(e.name)}
             </Card>
             {editing === e.name && editor}

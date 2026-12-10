@@ -24,7 +24,18 @@ public sealed class DataverseDeploymentTarget(
     public DataverseDeploymentTarget(IDataverseEnvironments environments, IDataverseRequestExecutorFactory executors)
         : this(name => environments.Get(name ?? environments.DefaultName ?? ""), executors.For)
     {
+        _options = name => environments.GetOptions(name ?? environments.DefaultName ?? "");
     }
+
+    private readonly Func<string?, DataverseEnvironmentOptions?> _options = _ => null;
+    private IReadOnlyList<DeploymentComponent> _desired = [];
+
+    /// <summary>Component kinds the target publishes in <see cref="CompleteAsync"/> rather than one by one.</summary>
+    public static readonly HashSet<string> PublishedOnComplete =
+        ["form", "basicForm", "multistepForm", "webRole", "tablePermission", "webPage", "siteSetting", "contentSnippet"];
+
+    /// <summary>Progress lines for the deploy log (set by the deployment service).</summary>
+    public Func<string, Task> Progress { get; set; } = _ => Task.CompletedTask;
 
     private IDataverseRequestExecutor? _executor;
 
@@ -112,6 +123,7 @@ public sealed class DataverseDeploymentTarget(
         var solution = desired.FirstOrDefault(c => c.Kind == "solution");
         _solution = solution?.Key;
         _prefix = (string?)solution?.Spec["publisherPrefix"] ?? _prefix;
+        _desired = desired;
         return Task.CompletedTask;
     }
 
@@ -194,8 +206,21 @@ public sealed class DataverseDeploymentTarget(
 
     private IDataverseRequestExecutor Executor => _executor ?? throw new InvalidOperationException("BeginAsync was not called.");
 
-    public async Task CompleteAsync(DeploymentEnvironmentInfo environment, CancellationToken ct) =>
+    /// <summary>
+    /// After tables and columns: main forms (back office and the ones the portal renders), publish, then the Power Pages
+    /// content on the environment's chosen site, so one Deploy click needs no pac step.
+    /// </summary>
+    public async Task CompleteAsync(DeploymentEnvironmentInfo environment, CancellationToken ct)
+    {
+        var publisher = new DataversePortalPublisher(Executor, _solution, Progress);
+        await publisher.PublishFormsAsync(_desired, ct);
+        await Progress("Publishing customizations...");
         await Executor.ExecuteAsync(new PublishAllXmlRequest(), ct);
+        if (_options(environment.Connection) is { PowerPagesSiteId: { } site } o)
+            await publisher.PublishSiteAsync(site, o.PowerPagesSiteName, _desired, ct);
+        else if (_desired.Any(c => c.Target == "powerpages"))
+            await Progress("No Power Pages site chosen for this environment (Settings): portal content was not published.");
+    }
 
     private async Task<Entity?> FindAsync(string table, string column, string value, CancellationToken ct, params string[] columns)
     {

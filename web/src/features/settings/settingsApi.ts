@@ -43,6 +43,14 @@ export interface EnvironmentView {
   isConfigured: boolean;
   isDefault: boolean;
   updatedAt?: string | null;
+  powerPagesSiteId?: string | null;
+  powerPagesSiteName?: string | null;
+}
+
+export interface PowerPagesSite {
+  id: string;
+  name: string;
+  model: 'enhanced' | 'standard';
 }
 
 export interface EnvironmentInput {
@@ -71,5 +79,8 @@ export const settingsApi = {
   update: (name: string, input: EnvironmentInput) =>
     http<EnvironmentView>(`${root}/environments/${encodeURIComponent(name)}`, { method: 'PUT', body: JSON.stringify(input) }),
   remove: (name: string) => http<void>(`${root}/environments/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  sites: (name: string) => http<PowerPagesSite[]>(`${root}/environments/${encodeURIComponent(name)}/sites`),
+  setSite: (name: string, site: { siteId: string | null; siteName?: string }) =>
+    http<EnvironmentView>(`${root}/environments/${encodeURIComponent(name)}/site`, { method: 'PUT', body: JSON.stringify(site) }),
   test: (input: Partial<EnvironmentInput>) => http<TestResult>(`${root}/test`, { method: 'POST', body: JSON.stringify(input) }),
 };

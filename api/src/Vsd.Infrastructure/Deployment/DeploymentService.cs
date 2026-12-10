@@ -233,6 +233,7 @@ public sealed class DeploymentService(
             var applied = new Dictionary<ChangeAction, int>();
             var skipped = new List<PlannedChange>();
             var viaSolution = new List<PlannedChange>();
+            if (target is Dataverse.DataverseDeploymentTarget dvTarget) dvTarget.Progress = m => Log(m);
             await target.BeginAsync(info, desired, ct);
 
             foreach (var change in DeploymentPlanner.ApplyOrder(plan, desired))
@@ -258,6 +259,8 @@ public sealed class DeploymentService(
             }
 
             await target.CompleteAsync(info, ct);
+            if (target is Dataverse.DataverseDeploymentTarget)
+                viaSolution.RemoveAll(c => Dataverse.DataverseDeploymentTarget.PublishedOnComplete.Contains(c.Kind)); // forms and portal content: done in CompleteAsync
             if (viaSolution.Count > 0)
                 await Log($"Not applied directly ({string.Join(", ", viaSolution.GroupBy(c => c.Kind).Select(g => $"{g.Count()} {g.Key}"))}): import the exported solution with pac to deploy them.", "warning");
 
