@@ -16,7 +16,7 @@ public class DataverseTargetTests
     private static readonly DeploymentEnvironmentInfo Env = new("dv", "Dataverse", "dataverse", null, false);
 
     private static IReadOnlyList<DeploymentComponent> Components() =>
-        new ServiceCompiler(DependencyInjection.AllGenerators()).Compile(DefinitionJson.Parse(TestPaths.TradeLicenseRenewal)).Components!;
+        new ServiceCompiler(Vsd.Compiler.DependencyInjection.AllGenerators()).Compile(DefinitionJson.Parse(TestPaths.TradeLicenseRenewal)).Components!;
 
     private static PlannedChange Create(DeploymentComponent c) => new(ChangeAction.Create, c.Target, c.Kind, c.Key, c.DisplayName, []);
 
