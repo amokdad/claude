@@ -33,6 +33,9 @@ namespace Vsd.Runtime.Engine.Engine
 
         public DateTime NowUtc { get; }
 
+        /// <summary>now() and today() in the shared rules core: the runtime works in UTC.</summary>
+        public DateTime Now => NowUtc;
+
         public object Resolve(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;

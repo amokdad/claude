@@ -11,4 +11,8 @@
     <RootNamespace>Vsd.Runtime.Engine</RootNamespace>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Portable rules core shared with the designer simulator (single source of rule semantics). -->
+    <Compile Include="..\..\api\src\Vsd.Compiler\Simulation\Rules\*.cs" LinkBase="SharedRules" />
+  </ItemGroup>
 </Project>
