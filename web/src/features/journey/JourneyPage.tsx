@@ -1,56 +1,230 @@
-import { useMemo, useState } from 'react';
-import { Background, Controls, MiniMap, ReactFlow, type NodeTypes } from '@xyflow/react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Background,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  type Connection,
+  type Edge,
+  type NodeTypes,
+  useEdgesState,
+  useNodesState,
+} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { makeStyles, Text, tokens } from '@fluentui/react-components';
+import { Badge, Button, makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Text, tokens } from '@fluentui/react-components';
+import { AddRegular } from '@fluentui/react-icons';
+import type { StepType } from '@/generated/serviceDefinition';
 import { useDefinition } from '@/state/DefinitionContext';
 import { PageHeader } from '@/shared/PageHeader';
 import { t } from '@/shared/i18n';
-import { toFlow } from './toFlow';
+import { toFlow, type JourneyNode, type TransitionEdgeData } from './toFlow';
 import { StepNode } from './StepNode';
+import { LaneNode } from './LaneNode';
+import { StepInspector } from './StepInspector';
+import { TransitionInspector } from './TransitionInspector';
+import { IssueList } from './IssueList';
+import { fieldCatalog } from './conditions';
+import { L } from './labels';
+import { addStep, connect, createStep, deleteSteps, deleteTransitions, LANE_HEIGHT, laneIndex, lanesOf, moveStep, reconnect, STEP_TYPES } from './model';
+import { issuesFor, validateJourney, type JourneyIssue } from './validate';
 
-const nodeTypes: NodeTypes = { step: StepNode };
+const nodeTypes: NodeTypes = { step: StepNode, lane: LaneNode };
 
 const useStyles = makeStyles({
-  layout: { display: 'grid', gridTemplateColumns: '1fr 300px', gap: tokens.spacingHorizontalM, minHeight: '560px' },
-  canvas: { border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge, height: '560px' },
-  inspector: { border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge, padding: tokens.spacingHorizontalM, display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS },
+  layout: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: tokens.spacingHorizontalM, marginBlockStart: tokens.spacingVerticalM },
+  main: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS, minWidth: 0 },
+  canvas: { border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge, height: '620px' },
+  inspector: {
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    borderRadius: tokens.borderRadiusLarge,
+    padding: tokens.spacingHorizontalM,
+    maxHeight: '620px',
+    overflowY: 'auto',
+    overflowX: 'hidden',
+    '& .fui-Input, & .fui-Select': { minWidth: '0', width: '100%' },
+    '& .fui-Field': { minWidth: '0' },
+  },
+  issues: { maxHeight: '200px', overflowY: 'auto' },
+  legend: { display: 'flex', gap: tokens.spacingHorizontalM, color: tokens.colorNeutralForeground3, flexWrap: 'wrap' },
 });
 
+type Selection = { kind: 'step' | 'transition'; id: string } | undefined;
+
+const PALETTE: { type: StepType; en: string; ar: string }[] = [
+  { type: 'task', en: 'Task', ar: 'مهمة' },
+  { type: 'approval', en: 'Approval', ar: 'اعتماد' },
+  { type: 'decision', en: 'Decision (exclusive)', ar: 'قرار' },
+  { type: 'parallelSplit', en: 'Parallel split', ar: 'تفرع متوازي' },
+  { type: 'parallelJoin', en: 'Parallel join', ar: 'دمج متوازي' },
+  { type: 'subProcess', en: 'Sub-process', ar: 'عملية فرعية' },
+  { type: 'payment', en: 'Payment', ar: 'الدفع' },
+  { type: 'automated', en: 'Automated', ar: 'آلي' },
+  { type: 'timer', en: 'Timer / wait', ar: 'مؤقت' },
+  { type: 'notification', en: 'Notification', ar: 'إشعار' },
+  { type: 'end', en: 'End', ar: 'النهاية' },
+  { type: 'start', en: 'Start', ar: 'البداية' },
+];
+
 /**
- * Journey canvas. Owned by the Journey workstream.
- * Scaffold: renders steps/transitions read-only from the shared definition; editing, lanes,
- * outcome routing and the step inspector are to be built here.
+ * Journey designer: swimlane canvas (portal / back office / automated) over the shared
+ * definition. Drag steps between lanes to change channel, drag handles to connect, select a
+ * step or transition to edit it in the inspector. Validation runs live on every change.
  */
 export function JourneyPage() {
   const s = useStyles();
-  const { definition, lang } = useDefinition();
-  const { nodes, edges } = useMemo(() => toFlow(definition, lang), [definition, lang]);
-  const [selectedId, setSelectedId] = useState<string | undefined>(definition.journey.startStepId);
-  const selected = definition.journey.steps.find((x) => x.id === selectedId);
+  const { definition: def, update, lang } = useDefinition();
+  const issues = useMemo(() => validateJourney(def), [def]);
+  const catalog = useMemo(() => fieldCatalog(def), [def]);
+  const flow = useMemo(() => toFlow(def, lang, issues), [def, lang, issues]);
+  const [selection, setSelection] = useState<Selection>(() => (def.journey.startStepId ? { kind: 'step', id: def.journey.startStepId } : undefined));
+
+  // React Flow needs local node/edge state for smooth dragging; the definition stays the source of truth.
+  const [nodes, setNodes, onNodesChange] = useNodesState<JourneyNode>(flow.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<TransitionEdgeData>>(flow.edges);
+  useEffect(() => {
+    setNodes(flow.nodes.map((n) => (n.type === 'step' ? { ...n, selected: selection?.kind === 'step' && selection.id === n.id } : n)));
+    setEdges(flow.edges.map((e) => ({ ...e, selected: selection?.kind === 'transition' && selection.id === e.id })));
+  }, [flow, selection, setNodes, setEdges]);
+
+  const onDragStop = useCallback(
+    (_: unknown, __: JourneyNode, dragged: JourneyNode[]) =>
+      update((d) => dragged.filter((n) => n.type === 'step').reduce((acc, n) => moveStep(acc, n.id, n.position), d)),
+    [update],
+  );
+  const onConnect = useCallback(
+    (c: Connection) => {
+      const r = connect(def, c.source, c.target);
+      update((d) => (d === def ? r.definition : connect(d, c.source, c.target).definition));
+      if (r.transition) setSelection({ kind: 'transition', id: r.transition.id });
+    },
+    [def, update],
+  );
+  const onReconnect = useCallback((old: Edge, c: Connection) => update((d) => reconnect(d, old.id, c.source, c.target)), [update]);
+
+  const add = (type: StepType) => {
+    const sel = selection?.kind === 'step' ? def.journey.steps.find((x) => x.id === selection.id) : undefined;
+    let step = createStep(def, type);
+    if (sel?.position) {
+      const channel = step.channel ?? sel.channel;
+      step = { ...step, position: { x: sel.position.x + 220, y: laneIndex(def.journey, channel) * LANE_HEIGHT + 68 } };
+    } else {
+      const maxX = Math.max(0, ...def.journey.steps.filter((x) => x.channel === step.channel).map((x) => x.position?.x ?? 0));
+      step = { ...step, position: { x: maxX + 220, y: step.position!.y } };
+    }
+    update((d) => addStep(d, step));
+    setSelection({ kind: 'step', id: step.id });
+  };
+
+  const pick = (i: JourneyIssue) =>
+    i.transitionId ? setSelection({ kind: 'transition', id: i.transitionId }) : i.stepId ? setSelection({ kind: 'step', id: i.stepId }) : undefined;
+
+  const selectedStep = selection?.kind === 'step' ? def.journey.steps.find((x) => x.id === selection.id) : undefined;
+  const selectedTransition = selection?.kind === 'transition' ? def.journey.transitions.find((x) => x.id === selection.id) : undefined;
+  const errors = issues.filter((i) => i.severity === 'error').length;
+  const warnings = issues.length - errors;
 
   return (
     <>
-      <PageHeader title={lang === 'ar' ? 'الرحلة' : 'Journey'} subtitle={`${definition.journey.steps.length} steps · ${definition.journey.transitions.length} transitions`} stub />
+      <PageHeader
+        title={L('Journey', 'الرحلة', lang)}
+        subtitle={`${def.journey.steps.length} ${L('steps', 'خطوات', lang)} · ${def.journey.transitions.length} ${L('transitions', 'انتقالات', lang)}`}
+        actions={
+          <>
+            <Badge color={errors ? 'danger' : 'success'} appearance="tint" data-testid="error-count">
+              {errors} {L('errors', 'أخطاء', lang)}
+            </Badge>
+            <Badge color={warnings ? 'warning' : 'informative'} appearance="tint">
+              {warnings} {L('warnings', 'تحذيرات', lang)}
+            </Badge>
+            <Menu>
+              <MenuTrigger disableButtonEnhancement>
+                <Button appearance="primary" icon={<AddRegular />}>
+                  {L('Add step', 'إضافة خطوة', lang)}
+                </Button>
+              </MenuTrigger>
+              <MenuPopover>
+                <MenuList>
+                  {PALETTE.filter((p) => STEP_TYPES.includes(p.type)).map((p) => (
+                    <MenuItem key={p.type} onClick={() => add(p.type)}>
+                      {L(p.en, p.ar, lang)}
+                    </MenuItem>
+                  ))}
+                </MenuList>
+              </MenuPopover>
+            </Menu>
+          </>
+        }
+      />
       <div className={s.layout}>
-        <div className={s.canvas} data-testid="journey-canvas">
-          <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView onNodeClick={(_, n) => setSelectedId(n.id)}>
-            <Background />
-            <MiniMap pannable zoomable />
-            <Controls />
-          </ReactFlow>
+        <div className={s.main}>
+          <div className={s.canvas} data-testid="journey-canvas">
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onNodeDragStop={onDragStop}
+              onConnect={onConnect}
+              onReconnect={onReconnect}
+              edgesReconnectable
+              onNodesDelete={(ns) => {
+                const ids = ns.filter((n) => n.type === 'step').map((n) => n.id);
+                if (ids.length) update((d) => deleteSteps(d, ids));
+                setSelection(undefined);
+              }}
+              onEdgesDelete={(es) => {
+                update((d) => deleteTransitions(d, es.map((e) => e.id)));
+                setSelection(undefined);
+              }}
+              onNodeClick={(_, n) => n.type === 'step' && setSelection({ kind: 'step', id: n.id })}
+              onEdgeClick={(_, e) => setSelection({ kind: 'transition', id: e.id })}
+              onPaneClick={() => setSelection(undefined)}
+              deleteKeyCode={['Backspace', 'Delete']}
+              fitView
+              minZoom={0.2}
+            >
+              <Background />
+              <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'lane' ? 'transparent' : '#c8c6c4')} />
+              <Controls />
+            </ReactFlow>
+          </div>
+          <div className={s.legend}>
+            <Text size={200}>{L('Lanes:', 'المسارات:', lang)} {lanesOf(def.journey).map((l) => t(l.label, lang)).join(' · ')}</Text>
+            <Text size={200}>{L('Dashed = default path · animated = loop back', 'متقطع = افتراضي · متحرك = رجوع', lang)}</Text>
+          </div>
+          <div className={s.issues}>
+            <IssueList issues={issues} lang={lang} onPick={pick} />
+          </div>
         </div>
-        <aside className={s.inspector}>
-          {selected ? (
-            <>
-              <Text weight="semibold" size={400}>{t(selected.name, lang)}</Text>
-              <Text size={200}>{selected.type} · {selected.channel ?? 'system'}</Text>
-              <Text>{t(selected.description, lang)}</Text>
-              {selected.outcomes?.map((o) => (
-                <Text key={o.id} size={200}>→ {t(o.label, lang)}</Text>
-              ))}
-            </>
+        <aside className={s.inspector} aria-label={L('Inspector', 'الخصائص', lang)}>
+          {selectedStep ? (
+            <StepInspector
+              key={selectedStep.id}
+              def={def}
+              step={selectedStep}
+              update={update}
+              catalog={catalog}
+              lang={lang}
+              issues={issuesFor(issues, { stepId: selectedStep.id })}
+              onSelectTransition={(id) => setSelection({ kind: 'transition', id })}
+              onRenamed={(id) => setSelection({ kind: 'step', id })}
+              onDeleted={() => setSelection(undefined)}
+            />
+          ) : selectedTransition ? (
+            <TransitionInspector
+              key={selectedTransition.id}
+              def={def}
+              transition={selectedTransition}
+              update={update}
+              catalog={catalog}
+              lang={lang}
+              issues={issuesFor(issues, { transitionId: selectedTransition.id })}
+              onSelectStep={(id) => setSelection({ kind: 'step', id })}
+              onDeleted={() => setSelection(undefined)}
+            />
           ) : (
-            <Text>Select a step</Text>
+            <Text>{L('Select a step or transition, or add a step.', 'اختر خطوة أو انتقالاً، أو أضف خطوة.', lang)}</Text>
           )}
         </aside>
       </div>

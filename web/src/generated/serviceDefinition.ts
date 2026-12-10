@@ -631,6 +631,11 @@ export interface BoundaryTimer {
 export type StepType = "start" | "task" | "approval" | "decision" | "parallelSplit" | "parallelJoin" | "subProcess" | "payment" | "automated" | "timer" | "notification" | "end";
 
 export interface Transition {
+    /**
+     * Actions run when the transition is taken, after the source step's onExit and before the
+     * target's onEnter.
+     */
+    actions?:   ActionInvocation[];
     condition?: Condition;
     from:       string;
     id:         string;
