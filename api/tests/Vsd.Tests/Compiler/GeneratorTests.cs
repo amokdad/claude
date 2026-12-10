@@ -81,7 +81,7 @@ public class GeneratorTests
         var def = Sample();
         var table = def.Data.Tables.First(t => t.LogicalName == "vsd_licenserenewal");
         table.Columns.First(c => c.LogicalName == "vsd_name").Type = ColumnType.String;
-        table.Columns.First(c => c.LogicalName == "vsd_name").AutoNumberFormat = null;
+        table.Columns.First(c => c.LogicalName == "vsd_name").AutoNumberFormat = null!;
         var r = CompileSample(def);
         var col = One(r, "column", "vsd_licenserenewal.vsd_requestid");
         Assert.Equal("REN-{DATETIMEUTC:yyyy}-{SEQNUM:6}", (string?)col.Spec["autoNumberFormat"]);

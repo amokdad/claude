@@ -43,7 +43,7 @@ public class VersionRulesTests
         Assert.DoesNotContain(VersionRules.PublishChecks(next, old), i => i.Code.StartsWith("stepMapping"));
 
         next.Versioning.InFlightPolicy = InFlightPolicy.FinishOnOriginal;
-        next.Versioning.StepMapping = null;
+        next.Versioning.StepMapping = null!;
         Assert.DoesNotContain(VersionRules.PublishChecks(next, old), i => i.Code.StartsWith("stepMapping"));
     }
 
@@ -52,7 +52,7 @@ public class VersionRulesTests
     {
         var a = Sample();
         var b = Sample();
-        b.Journey.Steps.First(s => s.Id == "review").SlaPolicyId = null;
+        b.Journey.Steps.First(s => s.Id == "review").SlaPolicyId = null!;
         b.Fees.RemoveAll(f => f.Id == "highRiskSurcharge");
         b.Forms[0].Sections[0].Fields[0].Label = new LocalizedText { En = "Changed", Ar = "تغيير" };
         b.Data.Tables.First(t => t.LogicalName == "vsd_violation").Columns.Add(new DataColumn { LogicalName = "vsd_new", Type = ColumnType.String, Mode = BindingMode.Owned });

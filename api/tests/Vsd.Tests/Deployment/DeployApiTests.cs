@@ -62,7 +62,7 @@ public class DeployApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var job = await DeployAndWait(key, "1.2.0", new { environment = "dev", planJobId = plan.GetProperty("jobId").GetGuid() });
         Assert.Equal("succeeded", job.GetProperty("status").GetString());
         var logs = job.GetProperty("logs").EnumerateArray().Select(l => l.GetProperty("message").GetString()!).ToList();
-        Assert.Contains(logs, l => l.StartsWith("Created table vsd_licenserenewal"));
+        Assert.Contains(logs, l => l.StartsWith("Created sitemap vsd_plandeploy")); // service-specific; shared tables may exist from other tests
         Assert.Contains(logs, l => l.StartsWith("Deployed to Dev"));
 
         var again = await Plan(key, "1.2.0", "dev");
