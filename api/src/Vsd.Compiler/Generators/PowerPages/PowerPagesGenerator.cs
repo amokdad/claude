@@ -78,6 +78,16 @@ public sealed class PowerPagesGenerator : ComponentGenerator
         var siteWebRoles = webRoles.Count > 0 ? webRoles : ["Authenticated Users"];
         var roleDeps = webRoles.Select(w => $"webRole:{w}").ToArray();
 
+        // A public request form (e.g. Contact Us): the journey's only portal step is its start step and it just creates
+        // the request, so nobody needs to sign in. Any later portal step means the applicant comes back to the request,
+        // so then every portal step requires sign-in.
+        var allPortalSteps = ix.Steps.Where(s => s.Channel == Channel.Portal && s.Type != StepType.End).ToList();
+        var anonymousForms = new HashSet<string>(StringComparer.Ordinal);
+        if (webRoles.Count == 0 && allPortalSteps.Count == 1 && allPortalSteps[0].Id == def.Journey?.StartStepId
+            && allPortalSteps[0].FormId is { } publicForm && ix.Forms.TryGetValue(publicForm, out var pf)
+            && pf.Mode is null or FormMode.Create)
+            anonymousForms.Add(publicForm);
+
         // Forms: wizard or multi-section portal forms become multistep forms, others basic forms.
         var formComponent = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var f in ix.PortalForms)
@@ -112,7 +122,8 @@ public sealed class PowerPagesGenerator : ComponentGenerator
                     table,
                     title = GeneratorContext.Label(f.Name),
                     mode,
-                    authenticationRequired = true,
+                    authenticationRequired = !anonymousForms.Contains(f.Id),
+                    allowAnonymous = anonymousForms.Contains(f.Id),
                     startStep = sections.FirstOrDefault()?.id,
                     steps = sections.Select((s, i) => new
                     {
@@ -137,7 +148,8 @@ public sealed class PowerPagesGenerator : ComponentGenerator
                     table,
                     title = GeneratorContext.Label(f.Name),
                     mode,
-                    authenticationRequired = true,
+                    authenticationRequired = !anonymousForms.Contains(f.Id),
+                    allowAnonymous = anonymousForms.Contains(f.Id),
                     fields = sections.SelectMany(s => s.fields).ToList(),
                     webRoles = siteWebRoles,
                 }, roleDeps);
@@ -173,7 +185,7 @@ public sealed class PowerPagesGenerator : ComponentGenerator
                 title = GeneratorContext.Label(s.Name),
                 form = s.FormId is { } f && formComponent.TryGetValue(f, out var fcomp) ? fcomp : null,
                 template = s.Type == StepType.Payment ? "Payment" : "StepForm",
-                requiresSignIn = true,
+                requiresSignIn = !(s.FormId is { } af && anonymousForms.Contains(af)),
                 webRoles = siteWebRoles,
             }, deps.ToArray());
         }

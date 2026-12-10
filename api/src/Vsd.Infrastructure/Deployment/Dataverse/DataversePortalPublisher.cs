@@ -17,7 +17,8 @@ namespace Vsd.Infrastructure.Deployment.Dataverse;
 public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor, string? solution, Func<string, Task> log)
 {
     // powerpagecomponenttype values (Dataverse reference: powerpagecomponent).
-    private const int PublishingState = 1, WebPage = 2, ContentSnippet = 7, SiteSetting = 9, WebRole = 11, BasicForm = 15, TablePermission = 18;
+    private const int PublishingState = 1, WebPage = 2, ContentSnippet = 7, SiteSetting = 9, PageAccessRule = 10, WebRole = 11, BasicForm = 15, TablePermission = 18;
+    private const string AuthenticatedUsers = "Authenticated Users", AnonymousUsers = "Anonymous Users";
     private const int MainForm = 2, English = 1033, Arabic = 1025;
 
     // Control class ids of the classic form editor, by column type.
@@ -81,7 +82,7 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
             .Select(f => new FormField((string)f["column"]!, (string?)f["label"]?["en"], (bool?)f["required"] ?? false, (bool?)f["readOnly"] ?? false))
             .ToList();
 
-    private sealed record PortalFormInfo(string Name, string Table, string SystemFormName, string Mode, IReadOnlyList<FormTab> Tabs, string Title);
+    private sealed record PortalFormInfo(string Name, string Table, string SystemFormName, string Mode, IReadOnlyList<FormTab> Tabs, string Title, bool AllowAnonymous = false);
 
     private static PortalFormInfo? PortalForm(DeploymentComponent c)
     {
@@ -93,7 +94,7 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
             ? (c.Spec["steps"] as JsonArray ?? []).OfType<JsonObject>()
                 .Select(s => new FormTab((string?)s["id"] ?? "step", (string?)s["title"]?["en"] ?? "Details", Fields(s["fields"]))).ToList()
             : [new FormTab("general", title, Fields(c.Spec["fields"]))];
-        return new PortalFormInfo(name, table, $"{title} (portal)", (string?)c.Spec["mode"] ?? "Insert", tabs, title);
+        return new PortalFormInfo(name, table, $"{title} (portal)", (string?)c.Spec["mode"] ?? "Insert", tabs, title, (bool?)c.Spec["allowAnonymous"] == true);
     }
 
     /// <summary>Creates or replaces a main form by table + name. Fields are laid out one per row, by tab and section.</summary>
@@ -185,7 +186,13 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
 
         // Web roles: designed ones plus the built-in Authenticated Users role used by default.
         var roles = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in await ListAsync(siteId, WebRole, ct)) roles[r.Name] = r.Id;
+        foreach (var r in await ListAsync(siteId, WebRole, ct))
+        {
+            roles[r.Name] = r.Id;
+            // The site's built-in roles are found by their flag, whatever they were renamed to.
+            if ((bool?)r.Content?["authenticatedusersrole"] == true) roles[AuthenticatedUsers] = r.Id;
+            if ((bool?)r.Content?["anonymoususersrole"] == true) roles[AnonymousUsers] = r.Id;
+        }
         foreach (var c in pp.Where(c => c.Kind == "webRole"))
         {
             var name = (string?)c.Spec["name"] ?? c.Key;
@@ -209,8 +216,13 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
         foreach (var table in forms.Where(f => f.Mode != "ReadOnly").Select(f => f.Table).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (permissions.Any(p => string.Equals(p.Table, table, StringComparison.OrdinalIgnoreCase) && p.Privileges.Contains("Create"))) continue;
-            permissions.Add(($"{table} - portal create", table, 756150000, new HashSet<string>(["Create"], StringComparer.OrdinalIgnoreCase), ["Authenticated Users"]));
+            // A public form (no sign-in) lets anonymous visitors create too.
+            var anonymous = forms.Any(f => f.AllowAnonymous && string.Equals(f.Table, table, StringComparison.OrdinalIgnoreCase));
+            permissions.Add(($"{table} - portal create", table, 756150000, new HashSet<string>(["Create"], StringComparer.OrdinalIgnoreCase),
+                anonymous ? [AuthenticatedUsers, AnonymousUsers] : [AuthenticatedUsers]));
         }
+        if (forms.Any(f => f.AllowAnonymous) && Role(AnonymousUsers) is null)
+            await log("The site has no Anonymous Users web role: the public form will ask visitors to sign in.");
         foreach (var p in permissions.Where(p => p.Table is not null))
         {
             var roleIds = p.Roles.Select(Role).OfType<Guid>().ToList();
@@ -242,7 +254,7 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
                 ["entitypermissionsenabled"] = true,
                 ["onsuccess"] = 756150000, // display a success message
                 ["successmessage"] = "<p>Thank you. Your request was submitted.</p>",
-                ["hidecaptcha"] = true,
+                ["hidecaptcha"] = !f.AllowAnonymous, // anonymous visitors get a captcha
             }, ct);
         }
 
@@ -296,7 +308,11 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
                     await UpsertAsync(site, WebPage, title, language, c, ct,
                         match: p => (bool?)p["isroot"] == false && (string?)p["rootwebpageid"] == rootId.ToString());
                 }
-                await log($"Page /{url} on the portal shows form '{form.Name}'");
+                var isPublic = form.AllowAnonymous && Role(AnonymousUsers) is not null;
+                await RestrictToSignedInAsync(site, url, rootId, isPublic ? null : Role(AuthenticatedUsers), ct);
+                await log(isPublic
+                    ? $"Page /{url} on the portal shows form '{form.Name}' to everyone, signed in or not"
+                    : $"Page /{url} on the portal shows form '{form.Name}' to signed-in users (others are sent to sign in)");
             }
         }
 
@@ -320,6 +336,32 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
                 }, ct);
         }
         await log("Portal content published. Clear the site cache (Power Pages > Sync, or /_services/about > Clear cache) if a page doesn't show yet.");
+    }
+
+    /// <summary>
+    /// A page whose form needs a signed-in contact gets a Restrict Read rule for Authenticated Users, so an anonymous
+    /// visitor is sent to sign in instead of seeing "You don't have the appropriate permissions". A public page has
+    /// no such rule (one left from an earlier deploy is removed).
+    /// </summary>
+    private async Task RestrictToSignedInAsync(EntityReference site, string url, Guid page, Guid? authenticatedRole, CancellationToken ct)
+    {
+        var name = $"{url} - signed-in users";
+        if (authenticatedRole is not { } role)
+        {
+            foreach (var old in (await ListAsync(site.Id, PageAccessRule, ct)).Where(r => r.Name == name))
+                await executor.ExecuteAsync(new DeleteRequest { Target = new EntityReference("powerpagecomponent", old.Id) }, ct);
+            return;
+        }
+        var id = await UpsertAsync(site, PageAccessRule, name, null, new JsonObject
+        {
+            ["name"] = name,
+            ["right"] = 2, // Restrict Read
+            ["scope"] = 1, // All content
+            ["webpageid"] = page.ToString(),
+            ["adx_webpageaccesscontrolrule_webrole"] = new JsonArray((JsonNode?)role.ToString()),
+            ["description"] = "Generated by Visual Service Designer",
+        }, ct);
+        await AssociateAsync(id, [role], ct);
     }
 
     private sealed record Component(Guid Id, string Name, Guid? Language, JsonObject? Content);
