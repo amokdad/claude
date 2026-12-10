@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Badge, Button, makeStyles, mergeClasses, Text, tokens, ToggleButton } from '@fluentui/react-components';
-import { ArrowLeftRegular, ArrowRightRegular, LocalLanguageRegular } from '@fluentui/react-icons';
+import { ArrowLeftRegular, ArrowRightRegular, LocalLanguageRegular, SettingsRegular } from '@fluentui/react-icons';
 import { TABS } from './tabs';
 import { useDefinition } from '@/state/DefinitionContext';
 import { t } from '@/shared/i18n';
@@ -66,6 +66,14 @@ export function AppShell() {
         {dirty && <Badge color="warning">unsaved</Badge>}
         <span className={s.spacer} />
         <Text size={200}>{source === 'api' ? 'API' : 'offline sample'}</Text>
+        <Button
+          appearance={location.pathname.startsWith('/settings') ? 'primary' : 'subtle'}
+          icon={<SettingsRegular />}
+          onClick={() => navigate('/settings')}
+          aria-label={lang === 'ar' ? 'الإعدادات' : 'Settings'}
+        >
+          {lang === 'ar' ? 'الإعدادات' : 'Settings'}
+        </Button>
         <ToggleButton
           icon={<LocalLanguageRegular />}
           checked={lang === 'ar'}

@@ -17,6 +17,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Database:Provider", "Sqlite");
         builder.UseSetting("ConnectionStrings:Vsd", $"Data Source={_db}");
         builder.UseSetting("Database:SeedSamples", "true");
+        builder.UseSetting("Dataverse:SettingsFile", Path.Combine(Path.GetTempPath(), $"vsd-test-{Guid.NewGuid():N}-dataverse.json"));
     }
 }
 

@@ -13,6 +13,7 @@ TestResults/
 *.db-shm
 *.db-wal
 appsettings.*.local.json
+App_Data/
 .env
 .env.*
 !.env.example
