@@ -6,6 +6,7 @@ using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
 using Vsd.Compiler.Components;
 using Vsd.Compiler.Deployment;
+using Vsd.Compiler.Generators.Runtime;
 using Vsd.Dataverse;
 
 namespace Vsd.Infrastructure.Deployment.Dataverse;
@@ -13,7 +14,8 @@ namespace Vsd.Infrastructure.Deployment.Dataverse;
 /// <summary>
 /// Real Dataverse environment. Reads tables (connector), columns and global choices (metadata requests) for plans
 /// and drift; applies the solution record, choices, tables, columns, relationships and environment variables
-/// directly, then publishes. App, portal, security and runtime rows ship with the exported solution (pac import).
+/// directly, upserts the runtime config rows ({prefix}_serviceconfig, keyed by service + version), then publishes.
+/// App, forms, views, BPF, security roles and portal content ship with the exported solution (pac import).
 /// </summary>
 public sealed class DataverseDeploymentTarget(
     Func<string?, IDataverseConnector?> connectors,
@@ -26,7 +28,7 @@ public sealed class DataverseDeploymentTarget(
 
     private IDataverseRequestExecutor? _executor;
 
-    private static readonly HashSet<string> Applicable = [.. DataverseMetadataMapper.SchemaKinds, "solution", "environmentVariable"];
+    private static readonly HashSet<string> Applicable = [.. DataverseMetadataMapper.SchemaKinds, "solution", "environmentVariable", "configRecord"];
 
     private string? _solution;
     private string _prefix = "vsd";
@@ -123,6 +125,9 @@ public sealed class DataverseDeploymentTarget(
             case "environmentVariable":
                 await ApplyEnvironmentVariableAsync(change, component, ct);
                 return;
+            case "configRecord":
+                await ApplyConfigRecordAsync(change, component, ct);
+                return;
         }
 
         foreach (var request in DataverseMetadataMapper.Map(change, component, _solution))
@@ -203,5 +208,35 @@ public sealed class DataverseDeploymentTarget(
         var create = new CreateRequest { Target = entity };
         if (_solution is not null) create["SolutionUniqueName"] = _solution;
         await Executor.ExecuteAsync(create, ct);
+    }
+
+    /// <summary>
+    /// Upserts a runtime config row (matched on vsd_servicekey + vsd_serviceversion). Rows are never deleted: in-flight
+    /// cases keep reading the version they started on, and the planner retains older versions' rows.
+    /// </summary>
+    private async Task ApplyConfigRecordAsync(PlannedChange change, DeploymentComponent? component, CancellationToken ct)
+    {
+        if (change.Action == ChangeAction.Delete || component is null) return;
+        var table = RuntimePlatform.RecordTable(component);
+        var columns = RuntimePlatform.ToColumns(component);
+        var key = (string?)columns.GetValueOrDefault("vsd_servicekey") ?? "";
+        var version = (string?)columns.GetValueOrDefault("vsd_serviceversion") ?? "";
+
+        var q = new QueryExpression(table) { ColumnSet = new ColumnSet($"{table}id"), TopCount = 1 };
+        q.Criteria.AddCondition("vsd_servicekey", ConditionOperator.Equal, key);
+        q.Criteria.AddCondition("vsd_serviceversion", ConditionOperator.Equal, version);
+        var existing = ((RetrieveMultipleResponse)await Executor.ExecuteAsync(new RetrieveMultipleRequest { Query = q }, ct)).EntityCollection.Entities.FirstOrDefault();
+
+        var row = new Entity(table);
+        foreach (var (column, value) in columns) row[column] = value is long n ? (int)n : value;
+        if (existing is not null)
+        {
+            row.Id = existing.Id;
+            await Executor.ExecuteAsync(new UpdateRequest { Target = row }, ct);
+        }
+        else
+        {
+            await Executor.ExecuteAsync(new CreateRequest { Target = row }, ct);
+        }
     }
 }

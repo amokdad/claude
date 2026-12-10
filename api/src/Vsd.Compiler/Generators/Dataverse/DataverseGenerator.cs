@@ -14,7 +14,7 @@ public sealed class DataverseGenerator : ComponentGenerator
     public override string Target => "dataverse";
 
     /// <summary>Platform tables the runtime plug-ins read. Created once per environment by the runtime solution.</summary>
-    internal static readonly string[] RuntimeConfigTables = ["serviceconfig"];
+    internal static readonly string[] RuntimeConfigTables = [Runtime.RuntimePlatform.ServiceConfigTable];
 
     protected override void Build(GeneratorContext ctx)
     {
@@ -296,7 +296,7 @@ public sealed class DataverseGenerator : ComponentGenerator
             if (a.RoleId is { } rid) actors.Add(rid);
 
         var ownedTables = ix.Tables.Where(t => t.Mode == BindingMode.Owned).Select(t => t.LogicalName).ToList();
-        var configTables = RuntimeConfigTables.Select(t => $"{ctx.Prefix}_{t}").ToList();
+        var configTables = RuntimeConfigTables;
 
         foreach (var role in (org?.Roles ?? []).Where(r => r.Audience != RoleAudience.External))
         {
@@ -318,6 +318,11 @@ public sealed class DataverseGenerator : ComponentGenerator
                 }
                 foreach (var t in configTables)
                     privileges.Add(ComponentJson.From(new { table = t, depth = "Organization", rights = new[] { "Read" } }));
+                // Runtime tables: actors complete work items (the plug-ins run as the "VSD runtime" application user
+                // and do the rest); everyone with a role can follow a case's progress and audit trail.
+                privileges.Add(ComponentJson.From(new { table = "vsd_workitem", depth = "BusinessUnit", rights = isActor ? new[] { "Read", "Write", "Append", "AppendTo" } : new[] { "Read" } }));
+                privileges.Add(ComponentJson.From(new { table = Runtime.RuntimePlatform.InstanceTable, depth = "BusinessUnit", rights = new[] { "Read" } }));
+                privileges.Add(ComponentJson.From(new { table = "vsd_auditlog", depth = "BusinessUnit", rights = new[] { "Read" } }));
 
                 // The same Dataverse role may serve several designer roles; first one wins, others are noted.
                 if (!ctx.Add("securityRole", name, name, new JsonObject
