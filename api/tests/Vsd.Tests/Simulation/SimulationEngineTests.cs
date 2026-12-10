@@ -290,6 +290,20 @@ public class SimulationEngineTests
     }
 
     [Fact]
+    public void Eligibility_is_checked_at_submission()
+    {
+        var input = Input();
+        input.Data!["form"]!["license"] = new JsonObject { ["status"] = "cancelled", ["daysToExpiry"] = 30 };
+        var r = Run(input);
+        var check = Visit(r, "submit").Rules.Single(x => x.Source == "eligibility");
+        Assert.False(check.Matched);
+        Assert.Contains(r.Warnings, w => w.Code == "case.notEligible");
+
+        input.Data!["form"]!["license"] = new JsonObject { ["status"] = "active", ["daysToExpiry"] = 30 };
+        Assert.True(Visit(Run(input), "submit").Rules.Single(x => x.Source == "eligibility").Matched);
+    }
+
+    [Fact]
     public void Missing_transition_reports_stuck()
     {
         var def = Sample();

@@ -11,6 +11,7 @@ public static partial class SimMessages
     public static readonly IReadOnlyDictionary<string, string> Templates = new Dictionary<string, string>
     {
         ["case.started"] = "Case submitted by {who}.",
+        ["case.notEligible"] = "The sample applicant does not meet the eligibility rule; the portal would block this submission.",
         ["assign.submitter"] = "Assigned to the applicant who submitted ({who}).",
         ["assign.system"] = "Automated step handled by the system.",
         ["assign.specificUser"] = "Specific user {user}.",

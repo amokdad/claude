@@ -217,7 +217,20 @@ internal sealed class SimulationRun
                     _assigner.Record(step.Id, entry.Assignee);
                 }
                 if (step.Type == StepType.Start)
+                {
                     entry.Reasons.Insert(0, SimMessages.Create("case.started", ("who", entry.Assignee?.Name ?? _assigner.ApplicantName())));
+                    if (visit == 1 && _def.Metadata?.Eligibility is { } eligibility)
+                    {
+                        var trace = ConditionEvaluator.Evaluate(RuleMapping.ToRule(eligibility), _ctx);
+                        entry.Rules.Add(new RuleCheck { Source = "eligibility", Id = "eligibility", Matched = trace.Result, Trace = trace });
+                        if (!trace.Result)
+                        {
+                            var m = SimMessages.Create("case.notEligible");
+                            entry.Reasons.Add(m);
+                            _result.Warnings.Add(m);
+                        }
+                    }
+                }
 
                 outcomeId = PickOutcome(step, visit, entry);
 
