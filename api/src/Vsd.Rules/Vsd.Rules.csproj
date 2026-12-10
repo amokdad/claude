@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Portable rules core: value semantics, conditions, expressions, ISO durations, working calendars.
+    One implementation for the designer simulator (Vsd.Compiler) and the Dataverse runtime (runtime/):
+    the runtime engine references this project and the net462 plug-in assembly source-links these files.
+    Keep it BCL-only C# that compiles on netstandard2.0 / net462: no System.Text.Json, records, init, ranges.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>Vsd.Compiler.Simulation.Rules</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

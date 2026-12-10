@@ -28,6 +28,7 @@ runtime by Dataverse plug-ins reading config tables.
 | `api/src/Vsd.Domain` | Domain entities + **generated** C# definition models (`Definition/ServiceDefinition.g.cs`) |
 | `api/src/Vsd.Infrastructure` | EF Core persistence. SQLite now, SQL Server by config |
 | `api/src/Vsd.Dataverse` | Dataverse connector (`Microsoft.PowerPlatform.Dataverse.Client`) |
+| `api/src/Vsd.Rules` | Portable rules core (netstandard2.0): values, conditions, expressions, durations, calendars. Used by the simulator **and** the runtime plug-ins |
 | `api/src/Vsd.Compiler` | Semantic validator + generators (`Generators/Dataverse`, `Generators/PowerPages`) |
 | `api/src/Vsd.Api` | Minimal API host, endpoints grouped per workstream in `Endpoints/` |
 | `api/tests/Vsd.Tests` | xUnit: models, validator, compiler, API integration (SQLite temp DB) |
