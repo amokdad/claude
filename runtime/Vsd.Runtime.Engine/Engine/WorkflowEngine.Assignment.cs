@@ -186,6 +186,14 @@ namespace Vsd.Runtime.Engine.Engine
         {
             var item = NewWorkItem(token, step.Id, kind);
             item.ApprovalLevelId = levelId;
+            // A revisited task (e.g. back from "return for info") goes to the person who handled it before,
+            // unless they are now out of office. Same rule as the simulator.
+            var previous = PreviousHandler(step);
+            if (kind == WorkItemKinds.Task && previous != null && Assignments.ApplyDelegation(previous, true) == previous)
+            {
+                ApplyAssignment(item, new AssignmentResult { UserId = previous, StrategyId = "revisit" });
+                return item;
+            }
             ApplyAssignment(item, Assignments.Resolve(strategyId, step.Id));
             return item;
         }
@@ -201,6 +209,16 @@ namespace Vsd.Runtime.Engine.Engine
             if (a.Applicant) item.AssigneeUserId = State.SubmitterUserId;
             if (item.AssigneeUserId != null) State.StepRecord(item.StepId).Assignee = item.AssigneeUserId;
             Audit(a.IsEmpty ? AuditEvents.Unassigned : AuditEvents.Assigned, item.StepId, item.Id + " -> " + a);
+        }
+
+        private string PreviousHandler(StepModel step)
+        {
+            if (!State.Steps.TryGetValue(step.Id, out var rec) || rec.Visits < 2) return null;
+            var last = State.WorkItems.Where(w => w.StepId == step.Id && w.Kind == WorkItemKinds.Task && w.State == WorkItemStates.Completed
+                                                  && !w.AssignedToApplicant && !w.AssignedToSystem)
+                .OrderByDescending(w => w.CompletedOn).FirstOrDefault();
+            var user = last?.CompletedBy ?? last?.AssigneeUserId;
+            return user != null && Model.Users.ContainsKey(user) ? user : null;
         }
 
         /// <summary>Reassigns open work items (escalation or assign action).</summary>

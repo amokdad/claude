@@ -77,7 +77,8 @@ strategy), `leastLoaded` (fewest open items, first on tie), `byFieldValue` (firs
 the default row), `managerOfSubmitter`, `previousAssignee`, `submitter` (applicant), `approvalChain` (manager of
 the last approver), `system`, `expression` (yields a user id). Out-of-office users are skipped by round-robin and
 least-loaded and replaced by their delegate elsewhere (`useOutOfOfficeDelegates`, default on). An empty result
-uses `fallbackStrategyId`.
+uses `fallbackStrategyId`. A revisited task step (loop-back) goes back to the person who handled it last,
+unless they are now out of office.
 
 ## SLA and timers
 

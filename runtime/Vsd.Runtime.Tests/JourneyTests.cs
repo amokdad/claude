@@ -134,6 +134,17 @@ namespace Vsd.Runtime.Tests
         }
 
         [Fact]
+        public void Revisited_step_returns_to_the_same_reviewer()
+        {
+            Submit("c1");
+            Submit("c2");
+            Submit("c3"); // round-robin would pick uYousef next
+            _host.Runtime.CompleteStep("c1", "review", "returnForInfo", "Upload contract", "uOmar");
+            var s = _host.Runtime.CompleteStep("c1", "info", "resubmitted", null, "applicant-1");
+            Assert.Equal("uOmar", Open(s, "review").AssigneeUserId);
+        }
+
+        [Fact]
         public void Rejected_outcome_ends_the_case_and_cancels_open_work()
         {
             Submit();
