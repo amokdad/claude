@@ -160,6 +160,14 @@ public sealed class DataverseDeploymentTarget(
     /// </summary>
     private async Task ExecuteMetadataAsync(OrganizationRequest request, CancellationToken ct)
     {
+        if (RelationshipName(request) is { } relationship && await RelationshipExistsAsync(relationship, ct))
+        {
+            // The live state does not read relationships, so one made by an earlier, interrupted deploy is planned
+            // again; creating it twice fails ("NavigationPropertyName ... is not unique"). Keep the existing one.
+            Progress?.Invoke($"Relationship {relationship} already exists; kept as is.");
+            return;
+        }
+
         try
         {
             await Executor.ExecuteAsync(request, ct);
@@ -194,6 +202,26 @@ public sealed class DataverseDeploymentTarget(
         return false;
     }
 
+    internal static string? RelationshipName(OrganizationRequest request) => request switch
+    {
+        CreateOneToManyRequest r => r.OneToManyRelationship.SchemaName,
+        CreateManyToManyRequest m => m.ManyToManyRelationship.SchemaName,
+        _ => null,
+    };
+
+    private async Task<bool> RelationshipExistsAsync(string name, CancellationToken ct)
+    {
+        try
+        {
+            var response = await Executor.ExecuteAsync(new RetrieveRelationshipRequest { Name = name }, ct);
+            return response.Results.TryGetValue("RelationshipMetadata", out var metadata) && metadata is not null;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return false; // not found (or not readable): create it as planned
+        }
+    }
+
     /// <summary>A read that succeeds once the component a create request makes exists.</summary>
     internal static OrganizationRequest? Probe(OrganizationRequest request) => request switch
     {
@@ -201,6 +229,7 @@ public sealed class DataverseDeploymentTarget(
         CreateAttributeRequest a => new RetrieveAttributeRequest { EntityLogicalName = a.EntityName, LogicalName = a.Attribute.LogicalName },
         CreateOptionSetRequest o => new RetrieveOptionSetRequest { Name = o.OptionSet.Name },
         CreateOneToManyRequest r => new RetrieveRelationshipRequest { Name = r.OneToManyRelationship.SchemaName },
+        CreateManyToManyRequest m => new RetrieveRelationshipRequest { Name = m.ManyToManyRelationship.SchemaName },
         _ => null,
     };
 

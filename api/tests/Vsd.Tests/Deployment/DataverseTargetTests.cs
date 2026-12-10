@@ -124,6 +124,28 @@ public class DataverseTargetTests
     }
 
     [Fact]
+    public async Task Existing_relationship_is_kept_instead_of_created_again()
+    {
+        var exec = new FakeExecutor
+        {
+            Handler = r => r switch
+            {
+                RetrieveMultipleRequest => new RetrieveMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection([new Entity("publisher", Guid.NewGuid())]) } },
+                RetrieveRelationshipRequest => new RetrieveRelationshipResponse { Results = { ["RelationshipMetadata"] = new OneToManyRelationshipMetadata() } },
+                _ => new OrganizationResponse(),
+            },
+        };
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => exec);
+        var desired = Components();
+        await target.BeginAsync(Env, desired, default);
+        var rel = desired.First(c => c.Kind == "relationship" && DataverseMetadataMapper.Map(Create(c), c, "s").Any(r => r is CreateOneToManyRequest));
+        await target.ApplyAsync(Env, Create(rel), rel, default);
+
+        Assert.Contains(exec.Sent, r => r is RetrieveRelationshipRequest);
+        Assert.DoesNotContain(exec.Sent, r => r is CreateOneToManyRequest);
+    }
+
+    [Fact]
     public async Task Config_row_is_created_then_updated_by_service_and_version()
     {
         Entity? stored = null;
