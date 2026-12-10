@@ -135,6 +135,8 @@ public sealed class DataverseEnvironments : IDataverseEnvironments, IDisposable
                 TenantId = s.TenantId,
                 ClientId = s.ClientId,
                 ClientSecret = _store.GetSecret(s.Name),
+                PowerPagesSiteId = s.PowerPagesSiteId,
+                PowerPagesSiteName = s.PowerPagesSiteName,
             }, SettingsSource);
         }
         return envs;

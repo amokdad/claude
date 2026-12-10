@@ -22,6 +22,10 @@ public sealed record SavedDataverseEnvironment
     /// <summary>Client secret encrypted with <see cref="ISecretProtector"/>. Never returned by the API.</summary>
     public string? ProtectedClientSecret { get; init; }
 
+    /// <summary>Power Pages site (powerpagesite id) that Deploy pushes portal content to.</summary>
+    public Guid? PowerPagesSiteId { get; init; }
+    public string? PowerPagesSiteName { get; init; }
+
     public DateTimeOffset UpdatedAt { get; init; }
 }
 

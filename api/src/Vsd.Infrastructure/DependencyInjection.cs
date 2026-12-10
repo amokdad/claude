@@ -45,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<SimulatedDeploymentTarget>();
         services.AddScoped<IDeploymentTarget>(sp => sp.GetRequiredService<SimulatedDeploymentTarget>());
         services.AddSingleton<IDataverseRequestExecutorFactory, ServiceClientExecutorFactory>();
+        services.AddSingleton<PowerPagesSites>();
         services.AddScoped<IDeploymentTarget>(sp => new DataverseDeploymentTarget(
             sp.GetRequiredService<Vsd.Dataverse.IDataverseEnvironments>(), sp.GetRequiredService<IDataverseRequestExecutorFactory>()));
         services.AddSingleton<DeploymentQueue>();

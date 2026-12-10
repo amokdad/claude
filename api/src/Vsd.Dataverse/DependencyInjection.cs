@@ -41,6 +41,8 @@ public static class DependencyInjection
                 ClientSecret = env["ClientSecret"],
                 CertificateThumbprint = env["CertificateThumbprint"],
                 ConnectionString = env["ConnectionString"],
+                PowerPagesSiteId = Guid.TryParse(env["PowerPagesSiteId"], out var site) ? site : null,
+                PowerPagesSiteName = env["PowerPagesSiteName"],
             };
         }
     }
