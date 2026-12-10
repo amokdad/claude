@@ -1,0 +1,194 @@
+using System.Text.Json.Nodes;
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
+using Microsoft.Xrm.Sdk.Query;
+using Vsd.Compiler.Components;
+using Vsd.Compiler.Deployment;
+using Vsd.Dataverse;
+
+namespace Vsd.Infrastructure.Deployment.Dataverse;
+
+/// <summary>
+/// Real Dataverse environment. Reads tables (connector), columns and global choices (metadata requests) for plans
+/// and drift; applies the solution record, choices, tables, columns, relationships and environment variables
+/// directly, then publishes. App, portal, security and runtime rows ship with the exported solution (pac import).
+/// </summary>
+public sealed class DataverseDeploymentTarget(IDataverseConnector connector, IDataverseRequestExecutor executor) : IDeploymentTarget
+{
+    private static readonly HashSet<string> Applicable = [.. DataverseMetadataMapper.SchemaKinds, "solution", "environmentVariable"];
+
+    private string? _solution;
+    private string _prefix = "vsd";
+
+    public string Kind => EnvironmentKinds.Dataverse;
+
+    public bool CanApply(string kind) => Applicable.Contains(kind);
+
+    public async Task<LiveState> ReadStateAsync(DeploymentEnvironmentInfo environment, IReadOnlyCollection<DeploymentComponent> components, CancellationToken ct)
+    {
+        if (!connector.IsConfigured) return LiveState.Unknown;
+        var map = new Dictionary<string, LiveComponent>(StringComparer.Ordinal);
+        foreach (var t in await connector.ListTablesAsync(ct))
+            map[DeploymentComponent.ComponentId("table", t.LogicalName)] = new LiveComponent("table", t.LogicalName, null);
+
+        if (!executor.IsConfigured) return new LiveState(map, new HashSet<string> { "table" });
+
+        // Columns of designed tables that exist: type and length are compared (partial specs).
+        var wantedColumns = components.Where(c => c.Kind == "column").Select(c => c.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tables = wantedColumns.Select(k => k.Split('.')[0]).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(t => map.ContainsKey(DeploymentComponent.ComponentId("table", t)));
+        foreach (var table in tables)
+        {
+            var res = (RetrieveEntityResponse)await executor.ExecuteAsync(
+                new RetrieveEntityRequest { LogicalName = table, EntityFilters = EntityFilters.Attributes, RetrieveAsIfPublished = true }, ct);
+            foreach (var a in res.EntityMetadata.Attributes ?? [])
+            {
+                var key = $"{table}.{a.LogicalName}";
+                if (!wantedColumns.Contains(key)) continue;
+                map[DeploymentComponent.ComponentId("column", key)] = new LiveComponent("column", key, ColumnSpec(a), Partial: true);
+            }
+        }
+
+        var sets = (RetrieveAllOptionSetsResponse)await executor.ExecuteAsync(new RetrieveAllOptionSetsRequest { RetrieveAsIfPublished = true }, ct);
+        foreach (var s in sets.OptionSetMetadata ?? [])
+            if (s.Name is { } name)
+                map[DeploymentComponent.ComponentId("choice", name)] = new LiveComponent("choice", name, null);
+
+        return new LiveState(map, new HashSet<string> { "table", "column", "choice" });
+    }
+
+    /// <summary>The readable part of a column spec, in the generator's vocabulary.</summary>
+    public static JsonObject ColumnSpec(AttributeMetadata a)
+    {
+        var spec = new JsonObject
+        {
+            ["type"] = a switch
+            {
+                MultiSelectPicklistAttributeMetadata => "MultiSelectPicklist",
+                _ => a.AttributeType switch
+                {
+                    AttributeTypeCode.String => "String",
+                    AttributeTypeCode.Memo => "Memo",
+                    AttributeTypeCode.Integer => "Integer",
+                    AttributeTypeCode.Decimal => "Decimal",
+                    AttributeTypeCode.Money => "Money",
+                    AttributeTypeCode.Boolean => "Boolean",
+                    AttributeTypeCode.DateTime => "DateTime",
+                    AttributeTypeCode.Picklist => "Picklist",
+                    AttributeTypeCode.Lookup or AttributeTypeCode.Customer or AttributeTypeCode.Owner => "Lookup",
+                    _ => a.AttributeTypeName?.Value switch
+                    {
+                        "FileType" => "File",
+                        "ImageType" => "Image",
+                        var other => other ?? a.AttributeType?.ToString() ?? "Unknown",
+                    },
+                },
+            },
+        };
+        if (a is StringAttributeMetadata { MaxLength: { } sl }) spec["maxLength"] = sl;
+        if (a is MemoAttributeMetadata { MaxLength: { } ml }) spec["maxLength"] = ml;
+        return spec;
+    }
+
+    public Task BeginAsync(DeploymentEnvironmentInfo environment, IReadOnlyList<DeploymentComponent> desired, CancellationToken ct)
+    {
+        if (!executor.IsConfigured)
+            throw new InvalidOperationException("Dataverse is not configured. Set Dataverse:ConnectionString.");
+        var solution = desired.FirstOrDefault(c => c.Kind == "solution");
+        _solution = solution?.Key;
+        _prefix = (string?)solution?.Spec["publisherPrefix"] ?? _prefix;
+        return Task.CompletedTask;
+    }
+
+    public async Task ApplyAsync(DeploymentEnvironmentInfo environment, PlannedChange change, DeploymentComponent? component, CancellationToken ct)
+    {
+        switch (change.Kind)
+        {
+            case "solution":
+                await ApplySolutionAsync(change, component, ct);
+                return;
+            case "environmentVariable":
+                await ApplyEnvironmentVariableAsync(change, component, ct);
+                return;
+        }
+
+        foreach (var request in DataverseMetadataMapper.Map(change, component, _solution))
+        {
+            if (request is InsertOptionValueRequest insert)
+            {
+                try { await executor.ExecuteAsync(insert, ct); }
+                catch (Exception) { await executor.ExecuteAsync(DataverseMetadataMapper.UpdateOption(insert), ct); }
+                continue;
+            }
+            await executor.ExecuteAsync(request, ct);
+        }
+    }
+
+    public async Task CompleteAsync(DeploymentEnvironmentInfo environment, CancellationToken ct) =>
+        await executor.ExecuteAsync(new PublishAllXmlRequest(), ct);
+
+    private async Task<Entity?> FindAsync(string table, string column, string value, CancellationToken ct, params string[] columns)
+    {
+        var q = new QueryExpression(table) { ColumnSet = new ColumnSet(columns.Length == 0 ? [column] : columns), TopCount = 1 };
+        q.Criteria.AddCondition(column, ConditionOperator.Equal, value);
+        var res = (RetrieveMultipleResponse)await executor.ExecuteAsync(new RetrieveMultipleRequest { Query = q }, ct);
+        return res.EntityCollection.Entities.FirstOrDefault();
+    }
+
+    private async Task ApplySolutionAsync(PlannedChange change, DeploymentComponent? component, CancellationToken ct)
+    {
+        if (change.Action == ChangeAction.Delete) return; // solutions are never deleted by a deploy
+        var spec = component?.Spec ?? new JsonObject();
+        var version = (string?)spec["version"] ?? "1.0.0.0";
+        var existing = await FindAsync("solution", "uniquename", change.Key, ct, "solutionid", "uniquename");
+        if (existing is not null)
+        {
+            await executor.ExecuteAsync(new UpdateRequest { Target = new Entity("solution", existing.Id) { ["version"] = version } }, ct);
+            return;
+        }
+        var prefix = (string?)spec["publisherPrefix"] ?? _prefix;
+        var publisher = await FindAsync("publisher", "customizationprefix", prefix, ct, "publisherid")
+            ?? throw new InvalidOperationException($"No publisher with prefix '{prefix}' in this environment. Create it first (Settings > Customizations > Publishers).");
+        await executor.ExecuteAsync(new CreateRequest
+        {
+            Target = new Entity("solution")
+            {
+                ["uniquename"] = change.Key,
+                ["friendlyname"] = (string?)spec["displayName"]?["en"] ?? change.Key,
+                ["version"] = version,
+                ["description"] = (string?)spec["description"],
+                ["publisherid"] = new EntityReference("publisher", publisher.Id),
+            },
+        }, ct);
+    }
+
+    private async Task ApplyEnvironmentVariableAsync(PlannedChange change, DeploymentComponent? component, CancellationToken ct)
+    {
+        var existing = await FindAsync("environmentvariabledefinition", "schemaname", change.Key, ct, "environmentvariabledefinitionid");
+        if (change.Action == ChangeAction.Delete)
+        {
+            if (existing is not null) await executor.ExecuteAsync(new DeleteRequest { Target = existing.ToEntityReference() }, ct);
+            return;
+        }
+        var spec = component?.Spec ?? new JsonObject();
+        var entity = new Entity("environmentvariabledefinition")
+        {
+            ["displayname"] = (string?)spec["displayName"]?["en"] ?? change.Key,
+            ["description"] = (string?)spec["description"],
+            ["defaultvalue"] = (string?)spec["defaultValue"],
+            ["type"] = new OptionSetValue((string?)spec["type"] == "Secret" ? 100000005 : 100000000),
+        };
+        if (existing is not null)
+        {
+            entity.Id = existing.Id;
+            await executor.ExecuteAsync(new UpdateRequest { Target = entity }, ct);
+            return;
+        }
+        entity["schemaname"] = change.Key;
+        var create = new CreateRequest { Target = entity };
+        if (_solution is not null) create["SolutionUniqueName"] = _solution;
+        await executor.ExecuteAsync(create, ct);
+    }
+}

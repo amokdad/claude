@@ -225,9 +225,16 @@ public sealed class DeploymentService(
             var byId = desired.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First());
             var applied = new Dictionary<ChangeAction, int>();
             var skipped = new List<PlannedChange>();
+            var viaSolution = new List<PlannedChange>();
+            await target.BeginAsync(info, desired, ct);
 
             foreach (var change in DeploymentPlanner.ApplyOrder(plan, desired))
             {
+                if (!target.CanApply(change.Kind))
+                {
+                    viaSolution.Add(change);
+                    continue;
+                }
                 if (change.Action == ChangeAction.Delete && !job.AllowDestructive && IsDataKind(change.Kind))
                 {
                     skipped.Add(change);
@@ -241,12 +248,22 @@ public sealed class DeploymentService(
                 await Log($"{verb} {change.Kind} {change.Key}{detail}");
             }
 
+            await target.CompleteAsync(info, ct);
+            if (viaSolution.Count > 0)
+                await Log($"Not applied directly ({string.Join(", ", viaSolution.GroupBy(c => c.Kind).Select(g => $"{g.Count()} {g.Key}"))}): import the exported solution with pac to deploy them.", "warning");
+
             // Snapshot: everything now deployed for this service, including runtime rows kept for in-flight cases
             // and deletions that were skipped.
             var previous = await LastSnapshotAsync(job.ServiceKey, job.EnvironmentKey, ct);
             var keepIds = plan.Changes.Where(c => c.Action == ChangeAction.Retain).Select(c => c.Id)
                 .Concat(skipped.Select(s => s.Id)).ToHashSet(StringComparer.Ordinal);
-            var snapshot = desired.Concat(previous.Where(p => keepIds.Contains(p.Id) && !byId.ContainsKey(p.Id))).ToList();
+            var notApplied = viaSolution.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+            var previousById = previous.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First());
+            var snapshot = desired
+                .Select(d => notApplied.Contains(d.Id) ? previousById.GetValueOrDefault(d.Id) : d)
+                .OfType<DeploymentComponent>()
+                .Concat(previous.Where(p => keepIds.Contains(p.Id) && !byId.ContainsKey(p.Id)))
+                .ToList();
             job.SnapshotJson = ComponentJson.WriteComponents(snapshot);
 
             var retained = plan.Changes.Count(c => c.Action == ChangeAction.Retain);

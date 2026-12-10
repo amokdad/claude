@@ -63,8 +63,11 @@ public sealed record DeploymentPlan(
     public bool RequiresAcknowledgement => Summary.Warnings > 0;
 }
 
-/// <summary>What an environment holds for one component. Spec is null when only existence is known.</summary>
-public sealed record LiveComponent(string Kind, string Key, JsonObject? Spec)
+/// <summary>
+/// What an environment holds for one component. Spec is null when only existence is known; Partial means the
+/// spec holds only the properties the target can read (e.g. a column's type and length), so only those are compared.
+/// </summary>
+public sealed record LiveComponent(string Kind, string Key, JsonObject? Spec, bool Partial = false)
 {
     public string Id => DeploymentComponent.ComponentId(Kind, Key);
 }
@@ -91,4 +94,13 @@ public interface IDeploymentTarget
     Task<LiveState> ReadStateAsync(DeploymentEnvironmentInfo environment, IReadOnlyCollection<DeploymentComponent> components, CancellationToken ct);
 
     Task ApplyAsync(DeploymentEnvironmentInfo environment, PlannedChange change, DeploymentComponent? component, CancellationToken ct);
+
+    /// <summary>Called once before the first change, with every desired component (e.g. to learn the solution name).</summary>
+    Task BeginAsync(DeploymentEnvironmentInfo environment, IReadOnlyList<DeploymentComponent> desired, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>False for kinds this target cannot apply directly; those ship with the exported solution instead.</summary>
+    bool CanApply(string kind) => true;
+
+    /// <summary>Called once after all changes were applied (e.g. publish customizations).</summary>
+    Task CompleteAsync(DeploymentEnvironmentInfo environment, CancellationToken ct) => Task.CompletedTask;
 }

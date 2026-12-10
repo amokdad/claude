@@ -5,6 +5,7 @@ using Vsd.Compiler.Deployment;
 using Vsd.Domain.Services;
 using Vsd.Infrastructure.Audit;
 using Vsd.Infrastructure.Deployment;
+using Vsd.Infrastructure.Deployment.Dataverse;
 using Vsd.Infrastructure.Persistence;
 using Vsd.Infrastructure.Versioning;
 
@@ -43,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<DeploymentService>();
         services.AddScoped<SimulatedDeploymentTarget>();
         services.AddScoped<IDeploymentTarget>(sp => sp.GetRequiredService<SimulatedDeploymentTarget>());
+        services.AddSingleton<IDataverseRequestExecutor, ServiceClientRequestExecutor>();
         services.AddScoped<IDeploymentTarget, DataverseDeploymentTarget>();
         services.AddSingleton<DeploymentQueue>();
         return services;

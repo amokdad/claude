@@ -158,6 +158,8 @@ public sealed class DataverseGenerator : ComponentGenerator
             ["displayName"] = ComponentJson.From(new { en = label.En, ar = label.Ar }),
             ["requiredLevel"] = c.DataColumnRequired == true ? "ApplicationRequired" : "None",
         };
+        if (string.Equals(c.LogicalName, t.PrimaryColumn, StringComparison.OrdinalIgnoreCase))
+            spec["isPrimaryName"] = true; // created with the table; deploy updates it (e.g. auto-number format)
         var deps = new List<string> { $"table:{t.LogicalName}" };
         switch (c.Type)
         {

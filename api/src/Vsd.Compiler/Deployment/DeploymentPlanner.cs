@@ -46,7 +46,14 @@ public static class DeploymentPlanner
             // Baseline: what is in the environment now if readable, else what we deployed last time.
             JsonObject? baseline;
             bool exists;
-            if (canRead)
+            if (canRead && actual is { Partial: true, Spec: { } partial })
+            {
+                // Only some properties are readable: start from what we deployed (or the design) and overlay them.
+                exists = true;
+                baseline = (JsonObject)(prev?.Spec ?? c.Spec).DeepClone();
+                foreach (var (k, v) in partial) baseline[k] = v?.DeepClone();
+            }
+            else if (canRead)
             {
                 exists = actual is not null;
                 baseline = actual?.Spec ?? (exists ? prev?.Spec : null);
@@ -65,10 +72,14 @@ public static class DeploymentPlanner
                     drifted++;
                     warnings.Add(new(PlanSeverity.Warning, "driftDeleted", c.Kind, c.Key, $"{c.Kind} '{c.Key}' was deployed before but has been deleted in {environment}. It will be created again."));
                 }
-                else if (actual.Spec is not null && !ComponentJson.SameSpec(actual.Spec, prev.Spec))
+                else if (actual.Spec is not null && (actual.Partial
+                    ? actual.Spec.Any(p => !ComponentJson.SameSpec(p.Value, prev.Spec[p.Key]))
+                    : !ComponentJson.SameSpec(actual.Spec, prev.Spec)))
                 {
                     drifted++;
-                    var props = Diff(prev.Spec, actual.Spec).Select(d => d.Property);
+                    var props = actual.Partial
+                        ? actual.Spec.Where(p => !ComponentJson.SameSpec(p.Value, prev.Spec[p.Key])).Select(p => p.Key)
+                        : Diff(prev.Spec, actual.Spec).Select(d => d.Property);
                     warnings.Add(new(PlanSeverity.Warning, "drift", c.Kind, c.Key, $"{c.Kind} '{c.Key}' was changed in {environment} after the last deploy ({string.Join(", ", props)}). Deploying overwrites those changes."));
                 }
             }
