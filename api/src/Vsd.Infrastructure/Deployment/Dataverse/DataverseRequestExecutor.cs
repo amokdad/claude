@@ -53,7 +53,7 @@ public sealed class ServiceClientRequestExecutor(string connectionString) : IDat
         var client = new ServiceClient(connectionString);
         if (!client.IsReady) throw new InvalidOperationException($"Could not connect to Dataverse: {client.LastError}");
         return client;
-    });
+    }, LazyThreadSafetyMode.PublicationOnly); // a failed connect is retried next time, not cached
 
     /// <summary>Reads are retried on dropped connections (seen as "The response ended prematurely"); writes are not.</summary>
     public async Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct)

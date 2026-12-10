@@ -20,7 +20,8 @@ public sealed class DataverseConnector : IDataverseConnector, IDisposable
     public DataverseConnector(string? connectionString)
     {
         _connectionString = connectionString;
-        _client = new Lazy<ServiceClient>(Connect);
+        // PublicationOnly: a failed connect (e.g. a dropped token request) is retried next time instead of cached forever.
+        _client = new Lazy<ServiceClient>(Connect, LazyThreadSafetyMode.PublicationOnly);
     }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_connectionString);
