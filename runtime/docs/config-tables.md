@@ -1,7 +1,8 @@
 # Runtime tables
 
-Config comes from the compiler (workstream 6, `RuntimeConfigGenerator` / `AlmGenerator`); the execution tables
-below are owned by the runtime solution and created once per environment. Text columns are plain strings.
+Config comes from the compiler (workstream 6, `RuntimeConfigGenerator` / `AlmGenerator`). All tables below are
+compiled with every service (`api/src/Vsd.Compiler/Generators/Runtime/RuntimePlatform.cs`), so the first deploy to an
+environment creates them and later deploys see them unchanged. Text columns are plain strings.
 
 ## From the compiler
 

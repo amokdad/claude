@@ -85,6 +85,7 @@ export const deployApi = {
     request<DeployJob>(`${v(key, version)}/deploy`, { method: 'POST', body: JSON.stringify(body) }),
   job: (id: string) => request<DeployJob>(`/api/deployments/${id}`),
   jobs: (key: string) => request<DeployJob[]>(`/api/deployments?service=${encodeURIComponent(key)}`),
-  exportUrl: (key: string, version: string, managed: boolean) =>
-    `${import.meta.env.VITE_API_BASE ?? ''}${v(key, version)}/export?managed=${managed}`,
+  /** Deployment bundle (solution + artifacts + pac settings), or with solutionOnly the importable solution zip. */
+  exportUrl: (key: string, version: string, managed: boolean, solutionOnly = false) =>
+    `${import.meta.env.VITE_API_BASE ?? ''}${v(key, version)}/export?managed=${managed}${solutionOnly ? '&format=solution' : ''}`,
 };
