@@ -165,7 +165,7 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
                                 new XAttribute("id", f.Column),
                                 new XAttribute("classid", ControlClass.GetValueOrDefault(columnTypes[f.Column], ControlClass["String"])),
                                 new XAttribute("datafieldname", f.Column),
-                                new XAttribute("disabled", f.ReadOnly ? "true" : "false"))))))))))))).ToList();
+                                new XAttribute("disabled", f.ReadOnly ? "true" : "false")))))))))))).ToList();
         if (tabElements.Count == 0)
             tabElements.Add(new XElement("tab", new XAttribute("name", "general"), new XAttribute("id", Id()), new XAttribute("showlabel", "false"),
                 Labels("General"), new XElement("columns", new XElement("column", new XAttribute("width", "100%"),
