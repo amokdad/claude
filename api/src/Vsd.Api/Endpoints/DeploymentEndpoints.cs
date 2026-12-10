@@ -29,13 +29,15 @@ public static class DeploymentEndpoints
             return wait == true ? Results.Ok(dto) : Results.Accepted($"/api/deployments/{r.Value!.Id}", dto);
         });
 
-        // Solution package for pipelines: ?managed=true|false.
-        g.MapGet("/export", async (string key, string version, bool? managed, DeploymentService deployments, CancellationToken ct) =>
+        // Solution package for pipelines: ?managed=true|false. ?format=solution returns only the importable solution zip.
+        g.MapGet("/export", async (string key, string version, bool? managed, string? format, DeploymentService deployments, CancellationToken ct) =>
         {
             var r = await deployments.CompileVersionAsync(key, version, ct);
             if (!r.Ok) return Results.Json(new { error = r.Error, details = r.Details }, statusCode: r.Status);
             var (def, _, compiled) = r.Value;
             var isManaged = managed ?? false;
+            if (string.Equals(format, "solution", StringComparison.OrdinalIgnoreCase))
+                return Results.File(SolutionPackager.SolutionZip(def, compiled, isManaged), "application/zip", SolutionPackager.SolutionZipName(def, compiled, isManaged));
             var bytes = SolutionPackager.Package(def, compiled, isManaged);
             var name = $"{key}_{version.Replace('.', '_')}_{(isManaged ? "managed" : "unmanaged")}.zip";
             return Results.File(bytes, "application/zip", name);
