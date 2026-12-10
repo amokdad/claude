@@ -1,3 +1,5 @@
 <Solution>
+  <Project Path="Vsd.Runtime.Engine/Vsd.Runtime.Engine.csproj" />
   <Project Path="Vsd.Runtime.Plugins/Vsd.Runtime.Plugins.csproj" />
+  <Project Path="Vsd.Runtime.Tests/Vsd.Runtime.Tests.csproj" />
 </Solution>

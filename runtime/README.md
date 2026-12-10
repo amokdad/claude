@@ -1,12 +1,26 @@
 # Runtime (Dataverse plug-ins)
 
-Plug-in assembly that executes published service definitions inside Dataverse.
-Targets .NET Framework 4.6.2 (Dataverse sandbox requirement). Builds on Linux/macOS via
-`Microsoft.NETFramework.ReferenceAssemblies`.
+Executes published service definitions inside Dataverse. No business logic is hard-coded per service: the
+compiler's `definition.json` is stored as a config row (`vsd_servicedefinition`) and interpreted by the engine.
+
+| Project | Target | What |
+|---|---|---|
+| `Vsd.Runtime.Engine` | netstandard2.0 (BCL only) | Workflow engine: rules, expressions, working calendars, transitions, parallel split/join, approvals, assignment, SLA, timers, actions, version pinning/migration, audit |
+| `Vsd.Runtime.Plugins` | net462 | Plug-ins + Dataverse adapters. Compiles the engine sources in, so it registers as **one** assembly |
+| `Vsd.Runtime.Tests` | net10.0 | xUnit: engine scenarios on the reference sample, and the real plug-ins against an in-memory `IOrganizationService` |
 
 ```bash
 dotnet build runtime/Vsd.Runtime.slnx
+dotnet test runtime/Vsd.Runtime.slnx
 ```
 
-Config model: the compiler's Dataverse generator emits `runtime-config.json` and `definition.json`;
-these become rows in config tables the plug-ins read. No business logic is hard-coded per service.
+- [docs/semantics.md](docs/semantics.md): rule, transition, join, approval, assignment and SLA semantics (shared with the simulator).
+- [docs/config-tables.md](docs/config-tables.md): tables, plug-in registration, timer scheduling, Power Automate boundary.
+
+How a case runs: the portal or back office creates a `vsd_workflowinstance` → `StartCasePlugin` pins the effective
+version and enters the start step → users act on `vsd_workitem` rows (`vsd_outcome`, `vsd_decision`, `vsd_claim`)
+→ `WorkItemPlugin` advances the engine → side effects become `vsd_actionrequest` rows → timers are woken by the
+`vsd_ProcessDueTimers` custom API → every step is written to `vsd_auditlog`.
+
+Plug-ins must be strong-name signed before registration: `sn -k vsd.snk`, then set `SignAssembly` and
+`AssemblyOriginatorKeyFile` in `Vsd.Runtime.Plugins.csproj`.
