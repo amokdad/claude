@@ -33,7 +33,7 @@ public sealed class DataverseDeploymentTarget(
 
     /// <summary>Component kinds the target publishes in <see cref="CompleteAsync"/> rather than one by one.</summary>
     public static readonly HashSet<string> PublishedOnComplete =
-        ["form", "basicForm", "multistepForm", "webRole", "tablePermission", "webPage", "siteSetting", "contentSnippet"];
+        ["form", "view", "sitemap", "appModule", "basicForm", "multistepForm", "webRole", "tablePermission", "webPage", "siteSetting", "contentSnippet"];
 
     /// <summary>Progress lines for the deploy log (set by the deployment service).</summary>
     public Func<string, Task> Progress { get; set; } = _ => Task.CompletedTask;
@@ -248,7 +248,9 @@ public sealed class DataverseDeploymentTarget(
     {
         var publisher = new DataversePortalPublisher(Executor, _solution, Progress);
         await publisher.PublishFormsAsync(_desired, ct);
-        await PublishAsync(ct);
+        var app = new DataverseAppPublisher(Executor, _solution, Progress);
+        await app.PublishAsync(_desired, ct);
+        await PublishAsync(app, ct);
         if (Options(environment.Connection) is { PowerPagesSiteId: { } site } o)
             await publisher.PublishSiteAsync(site, o.PowerPagesSiteName, _desired, ct);
         else if (_desired.Any(c => c.Target == "powerpages"))
@@ -260,13 +262,13 @@ public sealed class DataverseDeploymentTarget(
     /// keeps running in Dataverse when the connection drops (seen after 60 s on a real environment), so a transport
     /// error is logged and the deploy carries on to the portal step instead of failing.
     /// </summary>
-    private async Task PublishAsync(CancellationToken ct)
+    private async Task PublishAsync(DataverseAppPublisher app, CancellationToken ct)
     {
         var tables = PublishTables(_desired);
-        await Progress(tables.Count == 0 ? "Publishing customizations..." : $"Publishing {string.Join(", ", tables)}...");
+        await Progress(tables.Count == 0 ? "Publishing customizations..." : $"Publishing {string.Join(", ", tables)}{(app.AppModules.Count > 0 ? " and the app" : "")}...");
         OrganizationRequest publish = tables.Count == 0
             ? new PublishAllXmlRequest()
-            : new PublishXmlRequest { ParameterXml = PublishXml(tables) };
+            : new PublishXmlRequest { ParameterXml = DataverseAppPublisher.PublishXml(tables, app.Sitemaps, app.AppModules) };
         try
         {
             await Executor.ExecuteAsync(publish, ct);
@@ -286,10 +288,6 @@ public sealed class DataverseDeploymentTarget(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.Ordinal)
             .ToList();
-
-    internal static string PublishXml(IEnumerable<string> tables) =>
-        new System.Xml.Linq.XElement("importexportxml",
-            new System.Xml.Linq.XElement("entities", tables.Select(t => new System.Xml.Linq.XElement("entity", t)))).ToString(System.Xml.Linq.SaveOptions.DisableFormatting);
 
     private async Task<Entity?> FindAsync(string table, string column, string value, CancellationToken ct, params string[] columns)
     {
