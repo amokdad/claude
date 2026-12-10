@@ -12,7 +12,7 @@ using Vsd.Runtime.Engine.State;
 
 namespace Vsd.Runtime.Plugins.Dataverse
 {
-    /// <summary>Reads compiled definitions from vsd_servicedefinition. Parsed models are cached per row version.</summary>
+    /// <summary>Reads compiled definitions from the compiler's vsd_serviceconfig rows. Parsed models are cached per row version.</summary>
     public sealed class DataverseDefinitionStore : IDefinitionStore
     {
         private static readonly ConcurrentDictionary<string, ServiceModel> Cache = new ConcurrentDictionary<string, ServiceModel>();
@@ -36,20 +36,37 @@ namespace Vsd.Runtime.Plugins.Dataverse
             return Cache.GetOrAdd(key, _ => ServiceModel.Parse(row.GetAttributeValue<string>(RuntimeSchema.Definition.Json)));
         }
 
+        /// <summary>The {prefix}_{service}_activeversion environment variable, else the highest published version.</summary>
         public string LatestPublishedVersion(string serviceId, DateTime nowUtc)
         {
-            var q = new QueryExpression(RuntimeSchema.Definition.Table)
-            {
-                ColumnSet = new ColumnSet(RuntimeSchema.Definition.Version, RuntimeSchema.Definition.EffectiveFrom, RuntimeSchema.Definition.EffectiveTo),
-            };
+            var fromEnvironment = ActiveVersionVariable(serviceId);
+            if (!string.IsNullOrWhiteSpace(fromEnvironment)) return fromEnvironment.Trim();
+
+            var q = new QueryExpression(RuntimeSchema.Definition.Table) { ColumnSet = new ColumnSet(RuntimeSchema.Definition.Version) };
             q.Criteria.AddCondition(RuntimeSchema.Definition.ServiceId, ConditionOperator.Equal, serviceId);
             q.Criteria.AddCondition(RuntimeSchema.Definition.Status, ConditionOperator.Equal, RuntimeSchema.Definition.StatusPublished);
             return _service.RetrieveMultiple(q).Entities
-                .Where(e => (e.GetAttributeValue<DateTime?>(RuntimeSchema.Definition.EffectiveFrom) ?? DateTime.MinValue) <= nowUtc
-                            && (e.GetAttributeValue<DateTime?>(RuntimeSchema.Definition.EffectiveTo) ?? DateTime.MaxValue) > nowUtc)
                 .Select(e => e.GetAttributeValue<string>(RuntimeSchema.Definition.Version))
                 .OrderByDescending(SemVerKey, StringComparer.Ordinal)
                 .FirstOrDefault();
+        }
+
+        private string ActiveVersionVariable(string serviceId)
+        {
+            // Prefix-agnostic: the schema name is {prefix}_{slug}_activeversion.
+            var q = new QueryExpression(RuntimeSchema.EnvironmentVariable.DefinitionTable)
+            {
+                ColumnSet = new ColumnSet(RuntimeSchema.EnvironmentVariable.SchemaName, RuntimeSchema.EnvironmentVariable.DefaultValue),
+            };
+            q.Criteria.AddCondition(RuntimeSchema.EnvironmentVariable.SchemaName, ConditionOperator.EndsWith,
+                "_" + RuntimeSchema.Slug(serviceId) + "_activeversion");
+            var definition = _service.RetrieveMultiple(q).Entities.FirstOrDefault();
+            if (definition == null) return null;
+
+            var vq = new QueryExpression(RuntimeSchema.EnvironmentVariable.ValueTable) { ColumnSet = new ColumnSet(RuntimeSchema.EnvironmentVariable.Value), TopCount = 1 };
+            vq.Criteria.AddCondition(RuntimeSchema.EnvironmentVariable.DefinitionId, ConditionOperator.Equal, definition.Id);
+            var value = _service.RetrieveMultiple(vq).Entities.FirstOrDefault()?.GetAttributeValue<string>(RuntimeSchema.EnvironmentVariable.Value);
+            return string.IsNullOrWhiteSpace(value) ? definition.GetAttributeValue<string>(RuntimeSchema.EnvironmentVariable.DefaultValue) : value;
         }
 
         private static string SemVerKey(string v)
@@ -106,7 +123,7 @@ namespace Vsd.Runtime.Plugins.Dataverse
 
             var model = _definitions.Load(state.ServiceId, state.Version);
             SaveWorkItems(state, model);
-            WriteBackCaseFields(state);
+            WriteBackCaseRecord(state, model);
         }
 
         public void AppendAudit(IEnumerable<AuditEntry> entries)
@@ -193,23 +210,35 @@ namespace Vsd.Runtime.Plugins.Dataverse
             return null;
         }
 
-        private void WriteBackCaseFields(CaseState state)
+        /// <summary>
+        /// Updates the case record: the compiler's {prefix}_serviceversion / _currentstepid / _casestatus columns,
+        /// plus any case.* fields changed by actions (typed like the current attribute value).
+        /// </summary>
+        private void WriteBackCaseRecord(CaseState state, ServiceModel model)
         {
-            var fields = state.DirtyPaths.Where(p => p.StartsWith("case.", StringComparison.Ordinal) && p.Split('.').Length == 2)
-                .Select(p => p.Substring(5)).ToList();
-            if (fields.Count == 0) return;
             var instance = _service.Retrieve(RuntimeSchema.Instance.Table, Guid.Parse(state.CaseId),
                 new ColumnSet(RuntimeSchema.Instance.RegardingTable, RuntimeSchema.Instance.RegardingId));
             var regarding = Regarding(instance);
             if (regarding == null) return;
-            var current = _service.Retrieve(regarding.LogicalName, regarding.Id, new ColumnSet(fields.ToArray()));
+
+            var fields = state.DirtyPaths.Where(p => p.StartsWith("case.", StringComparison.Ordinal) && p.Split('.').Length == 2)
+                .Select(p => p.Substring(5)).Distinct().ToList();
             var update = new Entity(regarding.LogicalName, regarding.Id);
-            var caseRoot = state.Root("case");
-            foreach (var f in fields)
+            if (fields.Count > 0)
             {
-                current.Attributes.TryGetValue(f, out var existing);
-                update[f] = DataverseValues.FromPlain(caseRoot.TryGetValue(f, out var v) ? v : null, existing);
+                var current = _service.Retrieve(regarding.LogicalName, regarding.Id, new ColumnSet(fields.ToArray()));
+                var caseRoot = state.Root("case");
+                foreach (var f in fields)
+                {
+                    current.Attributes.TryGetValue(f, out var existing);
+                    update[f] = DataverseValues.FromPlain(caseRoot.TryGetValue(f, out var v) ? v : null, existing);
+                }
             }
+
+            update[RuntimeSchema.CaseColumns.Version(model.Prefix)] = state.Version;
+            update[RuntimeSchema.CaseColumns.CurrentStep(model.Prefix)] = DataverseCaseRepository.Truncate(string.Join(",", state.CurrentStepIds), 100);
+            var option = state.Status == null ? -1 : RuntimeSchema.StatusOptionValue(model.StatusIds, state.Status);
+            if (option >= 0) update[RuntimeSchema.CaseColumns.Status(model.Prefix)] = new OptionSetValue(option);
             _service.Update(update);
         }
 

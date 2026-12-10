@@ -6,23 +6,81 @@ namespace Vsd.Runtime.Plugins.Dataverse
     /// </summary>
     public static class RuntimeSchema
     {
-        /// <summary>One row per service version: the compiled definition JSON the engine executes.</summary>
+        /// <summary>
+        /// Config rows emitted by the compiler's RuntimeConfigGenerator (workstream 6), one {prefix}_serviceconfig row per
+        /// service version keyed "service@version". Record field names map to columns as {prefix}_ + lower-case field
+        /// name (serviceKey → vsd_servicekey). The row carries the full definition, so the engine needs no other
+        /// config table ({prefix}_stepconfig / transitionconfig / ruleconfig are for reporting and tooling).
+        /// </summary>
         public static class Definition
         {
-            public const string Table = "vsd_servicedefinition";
-            public const string Id = "vsd_servicedefinitionid";
+            public const string Table = "vsd_serviceconfig";
+            public const string Id = "vsd_serviceconfigid";
             public const string Name = "vsd_name";
-            public const string ServiceId = "vsd_serviceid";
-            public const string Version = "vsd_version";
+            public const string ServiceId = "vsd_servicekey";
+            public const string Version = "vsd_serviceversion";
             public const string Status = "vsd_status";
-            public const string Json = "vsd_definitionjson";
-            public const string EffectiveFrom = "vsd_effectivefrom";
-            public const string EffectiveTo = "vsd_effectiveto";
+            public const string InFlightPolicy = "vsd_inflightpolicy";
+            public const string Json = "vsd_definition";
             public const string ModifiedOn = "modifiedon";
             public const string StatusPublished = "published";
         }
 
-        /// <summary>One row per running case; the version is pinned here when the case starts.</summary>
+        /// <summary>
+        /// Environment variable {prefix}_{slug}_activeversion (compiler's ALM generator) names the version new cases
+        /// start on. Falls back to the highest published serviceconfig row when it is not set.
+        /// </summary>
+        public static class EnvironmentVariable
+        {
+            public const string DefinitionTable = "environmentvariabledefinition";
+            public const string DefinitionId = "environmentvariabledefinitionid";
+            public const string SchemaName = "schemaname";
+            public const string DefaultValue = "defaultvalue";
+            public const string ValueTable = "environmentvariablevalue";
+            public const string Value = "value";
+
+            public static string ActiveVersion(string prefix, string serviceId) => prefix + "_" + Slug(serviceId) + "_activeversion";
+        }
+
+        /// <summary>Columns the compiler adds to each service's case table; the runtime keeps them in sync.</summary>
+        public static class CaseColumns
+        {
+            public static string Version(string prefix) => prefix + "_serviceversion";
+            public static string CurrentStep(string prefix) => prefix + "_currentstepid";
+            public static string Status(string prefix) => prefix + "_casestatus";
+        }
+
+        /// <summary>"tradeLicenseRenewal" → "tradelicenserenewal" (same as the compiler's Naming.Slug).</summary>
+        public static string Slug(string value)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var ch in (value ?? "").ToLowerInvariant())
+                if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) sb.Append(ch);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Option value of a status in the generated case status choice. Same FNV-1a scheme as the compiler's
+        /// Naming.StableOptionValue, applied in statusModel order.
+        /// </summary>
+        public static int StatusOptionValue(System.Collections.Generic.IList<string> statusIds, string statusId)
+        {
+            var used = new System.Collections.Generic.HashSet<long>();
+            foreach (var id in statusIds)
+            {
+                uint h = 2166136261;
+                foreach (var ch in id) { h ^= ch; h *= 16777619; }
+                var v = 100000000L + h % 900000;
+                while (!used.Add(v)) v++;
+                if (id == statusId) return (int)v;
+            }
+            return -1;
+        }
+
+        /// <summary>
+        /// Engine state per running case (owned by the runtime solution). The version is pinned here and mirrored to
+        /// the case table's {prefix}_serviceversion column.
+        /// </summary>
         public static class Instance
         {
             public const string Table = "vsd_workflowinstance";

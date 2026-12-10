@@ -155,7 +155,7 @@ namespace Vsd.Runtime.Plugins
     }
 
     /// <summary>
-    /// Update of vsd_servicedefinition (PostOperation, async, filtering attribute vsd_status). When a version is
+    /// Update of vsd_serviceconfig (PostOperation, async, filtering attribute vsd_status). When a version is
     /// published, applies its inFlightPolicy to running cases of that service on other versions.
     /// </summary>
     public sealed class PublishVersionPlugin : PluginBase
@@ -164,7 +164,8 @@ namespace Vsd.Runtime.Plugins
         {
             var target = ctx.Target;
             if (target == null || target.LogicalName != RuntimeSchema.Definition.Table) return;
-            if (target.GetAttributeValue<string>(RuntimeSchema.Definition.Status) != RuntimeSchema.Definition.StatusPublished) return;
+            // The compiler writes the status enum name ("Published"); compare case-insensitively.
+            if (!string.Equals(target.GetAttributeValue<string>(RuntimeSchema.Definition.Status), RuntimeSchema.Definition.StatusPublished, StringComparison.OrdinalIgnoreCase)) return;
 
             var row = ctx.Service.Retrieve(RuntimeSchema.Definition.Table, target.Id,
                 new ColumnSet(RuntimeSchema.Definition.ServiceId, RuntimeSchema.Definition.Version));

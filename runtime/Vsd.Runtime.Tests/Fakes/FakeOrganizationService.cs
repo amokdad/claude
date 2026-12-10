@@ -94,8 +94,9 @@ namespace Vsd.Runtime.Tests.Fakes
             {
                 case ConditionOperator.Null: return actual == null;
                 case ConditionOperator.NotNull: return actual != null;
-                case ConditionOperator.Equal: return Equals(actual, expected);
-                case ConditionOperator.NotEqual: return !Equals(actual, expected);
+                case ConditionOperator.Equal: return Same(actual, expected);
+                case ConditionOperator.NotEqual: return !Same(actual, expected);
+                case ConditionOperator.EndsWith: return actual is string sa && expected is string se && sa.EndsWith(se, StringComparison.Ordinal);
                 case ConditionOperator.LessEqual: return actual != null && ValueComparer.Instance.Compare(actual, expected) <= 0;
                 case ConditionOperator.LessThan: return actual != null && ValueComparer.Instance.Compare(actual, expected) < 0;
                 case ConditionOperator.GreaterEqual: return actual != null && ValueComparer.Instance.Compare(actual, expected) >= 0;
@@ -103,6 +104,10 @@ namespace Vsd.Runtime.Tests.Fakes
                 default: throw new NotSupportedException("Condition operator " + c.Operator);
             }
         }
+
+        // Dataverse string comparisons are case-insensitive.
+        private static bool Same(object a, object b) =>
+            a is string sa && b is string sb ? string.Equals(sa, sb, StringComparison.OrdinalIgnoreCase) : Equals(a, b);
 
         private static object Normalize(object v)
         {

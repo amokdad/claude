@@ -53,7 +53,7 @@ namespace Vsd.Runtime.Tests
             var row = new Entity(RuntimeSchema.Definition.Table);
             row[RuntimeSchema.Definition.ServiceId] = "tradeLicenseRenewal";
             row[RuntimeSchema.Definition.Version] = version;
-            row[RuntimeSchema.Definition.Status] = status;
+            row[RuntimeSchema.Definition.Status] = char.ToUpperInvariant(status[0]) + status.Substring(1); // compiler writes the enum name
             row[RuntimeSchema.Definition.Json] = JsonValue.Write(json);
             return _org.Create(row);
         }
@@ -110,6 +110,14 @@ namespace Vsd.Runtime.Tests
             Assert.Equal("underReview", instance.GetAttributeValue<string>(RuntimeSchema.Instance.Status));
             Assert.False(instance.GetAttributeValue<bool>(RuntimeSchema.Instance.IsClosed));
             Assert.NotNull(instance.GetAttributeValue<DateTime?>(RuntimeSchema.Instance.NextTimerDue));
+
+            // The compiler's case columns on the case record stay in sync.
+            var caseRecord = _org.All("vsd_licenserenewal").Single(e => e.Id == Guid.Parse(instance.GetAttributeValue<string>(RuntimeSchema.Instance.RegardingId)));
+            Assert.Equal("1.2.0", caseRecord.GetAttributeValue<string>("vsd_serviceversion"));
+            Assert.Equal("review", caseRecord.GetAttributeValue<string>("vsd_currentstepid"));
+            var statusIds = new List<string> { "submitted", "underReview", "infoRequested", "inspection", "pendingApproval", "pendingPayment", "completed", "rejected" };
+            Assert.Equal(RuntimeSchema.StatusOptionValue(statusIds, "underReview"), caseRecord.GetAttributeValue<OptionSetValue>("vsd_casestatus").Value);
+            Assert.InRange(caseRecord.GetAttributeValue<OptionSetValue>("vsd_casestatus").Value, 100000000, 100899999);
 
             // No region on the applicant → default row of byFieldValue → managers queue, owned by the mapped team.
             var review = OpenItem("review");
@@ -234,6 +242,23 @@ namespace Vsd.Runtime.Tests
             Deploy("2.0.0", "draft");
             var id = Submit();
             Assert.Equal("1.10.0", Instance(id).GetAttributeValue<string>(RuntimeSchema.Instance.Version));
+        }
+
+        [Fact]
+        public void Active_version_environment_variable_wins()
+        {
+            Deploy("1.3.0", "published");
+            var def = new Entity(RuntimeSchema.EnvironmentVariable.DefinitionTable);
+            def[RuntimeSchema.EnvironmentVariable.SchemaName] = "vsd_tradelicenserenewal_activeversion";
+            def[RuntimeSchema.EnvironmentVariable.DefaultValue] = "1.3.0";
+            var defId = _org.Create(def);
+            Assert.Equal("1.3.0", Instance(Submit()).GetAttributeValue<string>(RuntimeSchema.Instance.Version));
+
+            var value = new Entity(RuntimeSchema.EnvironmentVariable.ValueTable);
+            value[RuntimeSchema.EnvironmentVariable.DefinitionId] = new EntityReference(RuntimeSchema.EnvironmentVariable.DefinitionTable, defId);
+            value[RuntimeSchema.EnvironmentVariable.Value] = "1.2.0";
+            _org.Create(value);
+            Assert.Equal("1.2.0", Instance(Submit()).GetAttributeValue<string>(RuntimeSchema.Instance.Version));
         }
 
         // Every test deploys the sample 1.2.0 first.

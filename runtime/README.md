@@ -1,7 +1,8 @@
 # Runtime (Dataverse plug-ins)
 
 Executes published service definitions inside Dataverse. No business logic is hard-coded per service: the
-compiler's `definition.json` is stored as a config row (`vsd_servicedefinition`) and interpreted by the engine.
+compiler's runtime config row (`vsd_serviceconfig`, one per `service@version`, carrying the full definition) is
+interpreted by the engine. New cases start on the `vsd_<service>_activeversion` environment variable.
 
 | Project | Target | What |
 |---|---|---|
@@ -17,7 +18,7 @@ dotnet test runtime/Vsd.Runtime.slnx
 - [docs/semantics.md](docs/semantics.md): rule, transition, join, approval, assignment and SLA semantics (shared with the simulator).
 - [docs/config-tables.md](docs/config-tables.md): tables, plug-in registration, timer scheduling, Power Automate boundary.
 
-How a case runs: the portal or back office creates a `vsd_workflowinstance` → `StartCasePlugin` pins the effective
+How a case runs: the portal or back office creates a `vsd_workflowinstance` → `StartCasePlugin` pins the active
 version and enters the start step → users act on `vsd_workitem` rows (`vsd_outcome`, `vsd_decision`, `vsd_claim`)
 → `WorkItemPlugin` advances the engine → side effects become `vsd_actionrequest` rows → timers are woken by the
 `vsd_ProcessDueTimers` custom API → every step is written to `vsd_auditlog`.

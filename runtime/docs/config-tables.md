@@ -1,11 +1,23 @@
 # Runtime tables
 
-Service-agnostic tables the plug-ins read and write. Created once per environment by the solution the compiler
-emits (workstream 6). All text columns are plain strings so the same model works on any Dataverse environment.
+Config comes from the compiler (workstream 6, `RuntimeConfigGenerator` / `AlmGenerator`); the execution tables
+below are owned by the runtime solution and created once per environment. Text columns are plain strings.
+
+## From the compiler
+
+| Item | Used for |
+|---|---|
+| `vsd_serviceconfig` row per `service@version` | The engine loads `vsd_definition` (full definition JSON) by `vsd_servicekey` + `vsd_serviceversion`. `vsd_status` (`Published`, case-insensitive) triggers in-flight migration. Field → column rule: `vsd_` + lower-case field name. |
+| `vsd_stepconfig`, `vsd_transitionconfig`, `vsd_ruleconfig` | Not read by the engine (the service row already carries everything); kept for reporting/tooling |
+| Environment variable `vsd_<slug>_activeversion` | Version new cases start on (current value, else default). Falls back to the highest published `vsd_serviceconfig` |
+| Case table columns `vsd_serviceversion`, `vsd_currentstepid`, `vsd_casestatus` | Written after every command: pinned version, current step ids (comma-separated), status choice value (same FNV scheme as the compiler's `StableOptionValue`) |
+
+The `vsd` prefix is the publisher prefix (`data.publisherPrefix`, default `vsd`).
+
+## Runtime tables
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `vsd_servicedefinition` | Compiled definition per service version (config) | `vsd_serviceid`, `vsd_version`, `vsd_status` (`draft`…`published`), `vsd_definitionjson` (memo, the compiler's `definition.json`), `vsd_effectivefrom`, `vsd_effectiveto` |
 | `vsd_workflowinstance` | One per case; **pins the version** | `vsd_serviceid`, `vsd_version`, `vsd_regardingtable` + `vsd_regardingid` (the case record, e.g. `vsd_licenserenewal`), `vsd_submitterref`, `vsd_formdata` (memo JSON), `vsd_startoutcome`, `vsd_state` (memo JSON, engine state), `vsd_status`, `vsd_currentsteps`, `vsd_nexttimerdue` (datetime, indexed), `vsd_isclosed`, `vsd_result` |
 | `vsd_workitem` | Tasks, approval levels, committee votes | `vsd_workflowinstanceid` (lookup), `vsd_key`, `vsd_stepid`, `vsd_kind` (`task`/`approval`/`vote`), `vsd_state` (`open`/`completed`/`cancelled`), `ownerid`, `vsd_assigneeref`, `vsd_teamref`, `vsd_queue`, `vsd_claimrequired`, `vsd_escalated`, **user inputs:** `vsd_outcome`, `vsd_decision` (`approve`/`reject`/`return`), `vsd_comment`, `vsd_claim` |
 | `vsd_auditlog` | Append-only audit trail | `vsd_workflowinstanceid`, `vsd_event`, `vsd_stepid`, `vsd_userref`, `vsd_detail`, `vsd_version`, `vsd_at` |
@@ -21,7 +33,7 @@ Records created by `createRecord` with `relateToCase` get the lookup `vsd_workfl
 | `StartCasePlugin` | Create `vsd_workflowinstance` | PostOperation, sync | |
 | `WorkItemPlugin` | Update `vsd_workitem` | PostOperation, sync | `vsd_outcome`, `vsd_decision`, `vsd_claim` |
 | `ActionRequestCallbackPlugin` | Update `vsd_actionrequest` | PostOperation, sync | `vsd_status` |
-| `PublishVersionPlugin` | Update `vsd_servicedefinition` | PostOperation, **async** | `vsd_status` |
+| `PublishVersionPlugin` | Update `vsd_serviceconfig` | PostOperation, **async** | `vsd_status` |
 | `ProcessDueTimersPlugin` | Custom API `vsd_ProcessDueTimers` (in: `InstanceId` string, optional; out: `Processed` int) | Main operation | |
 
 ## Scheduling

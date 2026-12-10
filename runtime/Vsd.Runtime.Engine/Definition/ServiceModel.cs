@@ -14,6 +14,10 @@ namespace Vsd.Runtime.Engine.Definition
     {
         public string ServiceId;
         public string Version;
+        /// <summary>Publisher prefix (data.publisherPrefix, default vsd); names the case columns the compiler adds.</summary>
+        public string Prefix = "vsd";
+        /// <summary>Status ids in statusModel order (the compiler derives choice values from this order).</summary>
+        public List<string> StatusIds = new List<string>();
         public string Status;
         public string InFlightPolicy;
         public Dictionary<string, string> StepMapping = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -65,7 +69,13 @@ namespace Vsd.Runtime.Engine.Definition
             foreach (var map in J.Objs(ver, "stepMapping")) m.StepMapping[J.Str(map, "fromStepId")] = J.Str(map, "toStepId");
 
             m.StartStepId = J.Str(journey, "startStepId");
-            foreach (var s in J.Objs(journey, "statusModel")) m.StatusCategories[J.Str(s, "id")] = J.Str(s, "category");
+            foreach (var s in J.Objs(journey, "statusModel"))
+            {
+                m.StatusCategories[J.Str(s, "id")] = J.Str(s, "category");
+                m.StatusIds.Add(J.Str(s, "id"));
+            }
+            var prefix = J.Str(J.Obj(root, "data"), "publisherPrefix");
+            if (!string.IsNullOrWhiteSpace(prefix)) m.Prefix = prefix.Trim().ToLowerInvariant();
             var order = 0;
             foreach (var s in J.Objs(journey, "steps")) m.Steps.Add(StepModel.FromJson(s));
             foreach (var t in J.Objs(journey, "transitions"))
