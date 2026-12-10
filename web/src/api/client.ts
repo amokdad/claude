@@ -36,6 +36,20 @@ export const api = {
       `/api/services/${encodeURIComponent(def.metadata.id)}/versions/${encodeURIComponent(def.versioning.version)}`,
       { method: 'PUT', body: JSON.stringify(def) },
     ),
+  /** Like saveVersion, but returns validation issues and errors instead of throwing. */
+  trySaveVersion: async (def: ServiceDefinition) => {
+    const res = await fetch(
+      `${base}/api/services/${encodeURIComponent(def.metadata.id)}/versions/${encodeURIComponent(def.versioning.version)}`,
+      { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(def) },
+    );
+    let body: { issues?: DefinitionIssue[]; error?: string } = {};
+    try {
+      body = (await res.json()) as typeof body;
+    } catch {
+      /* no body */
+    }
+    return { ok: res.ok, status: res.status, issues: body.issues, error: body.error };
+  },
   validate: (def: ServiceDefinition) =>
     http<{ valid: boolean; issues: DefinitionIssue[] }>('/api/definitions/validate', { method: 'POST', body: JSON.stringify(def) }),
   compile: (def: ServiceDefinition, targets?: string[]) =>
