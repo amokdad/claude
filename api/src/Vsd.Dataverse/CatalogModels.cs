@@ -3,7 +3,7 @@ namespace Vsd.Dataverse;
 /// <summary>Bilingual label read from Dataverse (LCID 1033 / 1025). Serializes as { en, ar } like LocalizedText.</summary>
 public sealed record CatalogLabel(string? En, string? Ar = null)
 {
-    public static readonly CatalogLabel Empty = new(null);
+    public static readonly CatalogLabel Empty = new(En: null);
 }
 
 public sealed record CatalogOption(int Value, CatalogLabel Label, int? State = null);
