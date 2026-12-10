@@ -103,6 +103,9 @@ public static class RuntimePlatform
         ]),
     ];
 
+    /// <summary>True for the service-agnostic runtime tables this class defines.</summary>
+    public static bool IsPlatformTable(string table) => Tables.Any(t => string.Equals(t.Name, table, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Tables whose rows link to the instance with a vsd_workflowinstanceid lookup.</summary>
     private static readonly string[] InstanceChildren = ["vsd_workitem", "vsd_auditlog", "vsd_actionrequest"];
 

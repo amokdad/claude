@@ -149,7 +149,10 @@ public static class DeploymentPlanner
         if (c.Kind != "column" || baseline?["maxLength"] is not JsonValue have || c.Spec["maxLength"] is not JsonValue want
             || !have.TryGetValue<long>(out var live) || !want.TryGetValue<long>(out var asked) || live <= asked)
             return c.Spec;
-        if (prev?.Spec["maxLength"] is JsonValue was && was.TryGetValue<long>(out var deployed) && deployed > asked)
+        // Runtime platform tables are shared by every service and may have been created wider by an older build:
+        // never shrink them. For a service's own columns a length the designer shrank since the last deploy still applies.
+        var platform = Generators.Runtime.RuntimePlatform.IsPlatformTable((string?)c.Spec["table"] ?? c.Key.Split('.')[0]);
+        if (!platform && prev?.Spec["maxLength"] is JsonValue was && was.TryGetValue<long>(out var deployed) && deployed > asked)
             return c.Spec;
         var wider = (JsonObject)c.Spec.DeepClone();
         wider["maxLength"] = live;

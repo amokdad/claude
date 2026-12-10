@@ -71,6 +71,19 @@ public class PlannerTests
     }
 
     [Fact]
+    public void Wider_runtime_platform_column_is_never_shrunk()
+    {
+        var desired = Components();
+        var hash = desired.Single(c => c.Kind == "column" && c.Key == "vsd_serviceconfig.vsd_definitionhash");
+        var wide = (System.Text.Json.Nodes.JsonObject)hash.Spec.DeepClone();
+        wide["maxLength"] = 100;
+        var deployed = desired.Select(c => c == hash ? c with { Spec = wide } : c).ToList();
+        var plan = DeploymentPlanner.Plan("svc", "1.2.1", "Dev", desired, deployed, Live(deployed));
+        Assert.DoesNotContain(plan.Warnings, w => w.Code == "columnShrink");
+        Assert.Contains(plan.Changes, c => c.Key == hash.Key && c.Action == ChangeAction.NoChange);
+    }
+
+    [Fact]
     public void Column_type_change_blocks_and_shrink_warns()
     {
         var before = Components();
