@@ -251,6 +251,10 @@ namespace Vsd.Domain.Definition
         public string TemplateId { get; set; }
     }
 
+    /// <summary>
+    /// Label of the new option when mode = owned. Rows with the same table, column and label
+    /// share one option.
+    /// </summary>
     public partial class LocalizedText
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -545,6 +549,14 @@ namespace Vsd.Domain.Definition
         [JsonPropertyName("solutionName")]
         public string SolutionName { get; set; }
 
+        /// <summary>
+        /// Maps journey statuses (journey.statusModel) onto status/choice columns of tables, e.g.
+        /// the existing statuscode of a bound table.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("statusMappings")]
+        public List<StatusMapping> StatusMappings { get; set; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         [JsonPropertyName("tables")]
         public List<DataTable> Tables { get; set; }
@@ -574,6 +586,44 @@ namespace Vsd.Domain.Definition
 
         [JsonPropertyName("value")]
         public long Value { get; set; }
+    }
+
+    /// <summary>
+    /// bound = reuse an existing option value of the column; owned = add a new option (additive,
+    /// never alters existing options).
+    /// </summary>
+    public partial class StatusMapping
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("column")]
+        public string Column { get; set; }
+
+        /// <summary>
+        /// Label of the new option when mode = owned. Rows with the same table, column and label
+        /// share one option.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("label")]
+        public LocalizedText Label { get; set; }
+
+        [JsonPropertyName("mode")]
+        public BindingMode Mode { get; set; }
+
+        /// <summary>
+        /// journey.statusModel id.
+        /// </summary>
+        [JsonPropertyName("statusId")]
+        public string StatusId { get; set; }
+
+        [JsonPropertyName("table")]
+        public string Table { get; set; }
+
+        /// <summary>
+        /// Option value. Required for bound; optional for owned (assigned on deploy when empty).
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonPropertyName("value")]
+        public long? Value { get; set; }
     }
 
     public partial class DataTable

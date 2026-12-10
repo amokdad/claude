@@ -597,6 +597,16 @@
       },
       { "logicalName": "account", "displayName": { "en": "Account", "ar": "الحساب" }, "mode": "bound" },
       { "logicalName": "contact", "displayName": { "en": "Contact", "ar": "جهة الاتصال" }, "mode": "bound" }
+    ],
+    "statusMappings": [
+      { "statusId": "submitted", "table": "vsd_tradelicense", "column": "statuscode", "mode": "owned", "label": { "en": "Renewal in progress", "ar": "التجديد قيد التنفيذ" } },
+      { "statusId": "underReview", "table": "vsd_tradelicense", "column": "statuscode", "mode": "owned", "label": { "en": "Renewal in progress", "ar": "التجديد قيد التنفيذ" } },
+      { "statusId": "infoRequested", "table": "vsd_tradelicense", "column": "statuscode", "mode": "owned", "label": { "en": "Renewal in progress", "ar": "التجديد قيد التنفيذ" } },
+      { "statusId": "inspection", "table": "vsd_tradelicense", "column": "statuscode", "mode": "owned", "label": { "en": "Renewal in progress", "ar": "التجديد قيد التنفيذ" } },
+      { "statusId": "pendingApproval", "table": "vsd_tradelicense", "column": "statuscode", "mode": "owned", "label": { "en": "Renewal in progress", "ar": "التجديد قيد التنفيذ" } },
+      { "statusId": "pendingPayment", "table": "vsd_tradelicense", "column": "statuscode", "mode": "owned", "label": { "en": "Renewal in progress", "ar": "التجديد قيد التنفيذ" } },
+      { "statusId": "completed", "table": "vsd_tradelicense", "column": "statuscode", "mode": "bound", "value": 1 },
+      { "statusId": "rejected", "table": "vsd_tradelicense", "column": "statuscode", "mode": "bound", "value": 1 }
     ]
   }
 }

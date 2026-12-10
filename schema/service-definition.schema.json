@@ -1957,6 +1957,47 @@
           "items": {
             "$ref": "#/definitions/ChoiceSet"
           }
+        },
+        "statusMappings": {
+          "type": "array",
+          "description": "Maps journey statuses (journey.statusModel) onto status/choice columns of tables, e.g. the existing statuscode of a bound table.",
+          "items": {
+            "$ref": "#/definitions/StatusMapping"
+          }
+        }
+      }
+    },
+    "StatusMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "statusId",
+        "table",
+        "mode"
+      ],
+      "description": "bound = reuse an existing option value of the column; owned = add a new option (additive, never alters existing options).",
+      "properties": {
+        "statusId": {
+          "type": "string",
+          "description": "journey.statusModel id."
+        },
+        "table": {
+          "type": "string"
+        },
+        "column": {
+          "type": "string",
+          "default": "statuscode"
+        },
+        "mode": {
+          "$ref": "#/definitions/BindingMode"
+        },
+        "value": {
+          "type": "integer",
+          "description": "Option value. Required for bound; optional for owned (assigned on deploy when empty)."
+        },
+        "label": {
+          "$ref": "#/definitions/LocalizedText",
+          "description": "Label of the new option when mode = owned. Rows with the same table, column and label share one option."
         }
       }
     },
