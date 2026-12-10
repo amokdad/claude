@@ -64,6 +64,16 @@ public static class DeploymentPlanner
                 baseline = prev?.Spec;
             }
 
+            // A wider runtime column we deliberately kept (see KeepWiderColumn) is not drift.
+            if (prev is not null && actual?.Spec is { } liveSpec && c.Kind == "column"
+                && Generators.Runtime.RuntimePlatform.IsPlatformTable((string?)c.Spec["table"] ?? c.Key.Split('.')[0])
+                && Number(liveSpec["maxLength"]) is { } liveLength && Number(prev.Spec["maxLength"]) is { } deployedLength && liveLength > deployedLength)
+            {
+                var kept = (JsonObject)prev.Spec.DeepClone();
+                kept["maxLength"] = liveLength;
+                prev = prev with { Spec = kept };
+            }
+
             // Drift: the environment no longer matches what we deployed.
             if (canRead && prev is not null)
             {

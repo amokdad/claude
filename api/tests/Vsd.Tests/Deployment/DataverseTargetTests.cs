@@ -342,6 +342,11 @@ public class DataverseTargetTests
         Assert.Contains(env.Sent, r => r is CreateRequest c && c.Target.LogicalName == "powerpagecomponent"
             && c.Target.GetAttributeValue<OptionSetValue>("powerpagecomponenttype").Value == 15);
         Assert.Contains(log, l => l.StartsWith("Page /", StringComparison.Ordinal));
+        Assert.Contains(env.Sent, r => r is CreateRequest c && c.Target.LogicalName == "savedquery");
+        Assert.Contains(env.Sent, r => r is CreateRequest c && c.Target.LogicalName == "sitemap");
+        Assert.Contains(env.Sent, r => r is CreateRequest c && c.Target.LogicalName == "appmodule");
+        Assert.Contains(env.Sent, r => r is AddAppComponentsRequest);
+        Assert.Contains(env.Sent, r => r is PublishXmlRequest p && p.ParameterXml.Contains("<appmodule>{"));
         var firstRun = env.Sent.Count;
 
         await RunAsync(); // must not fail with "is not unique"
@@ -382,7 +387,25 @@ public class DataverseTargetTests
         var tables = DataverseDeploymentTarget.PublishTables(Components());
         Assert.Contains("vsd_licenserenewal", tables);
         Assert.DoesNotContain(tables, t => t.StartsWith("vsd_serviceconfig", StringComparison.Ordinal) || t == "vsd_workitem");
-        Assert.Equal("<importexportxml><entities><entity>a</entity><entity>b</entity></entities></importexportxml>", DataverseDeploymentTarget.PublishXml(["a", "b"]));
+        var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        Assert.Equal("<importexportxml><entities><entity>a</entity><entity>b</entity></entities><sitemaps><sitemap>{11111111-1111-1111-1111-111111111111}</sitemap></sitemaps><appmodules /></importexportxml>",
+            DataverseAppPublisher.PublishXml(["a", "b"], [id], []));
+    }
+
+    [Fact]
+    public void App_xml_keeps_known_columns_and_non_empty_groups()
+    {
+        var fetch = DataverseAppPublisher.FilterFetchXml(
+            "<fetch><entity name=\"t\"><attribute name=\"a\" /><attribute name=\"missing\" /><order attribute=\"createdon\" descending=\"true\" /><filter type=\"and\"><condition attribute=\"missing\" operator=\"eq\" value=\"1\" /></filter></entity></fetch>",
+            ["a", "createdon"]);
+        Assert.DoesNotContain("missing", fetch);
+        Assert.Contains("<attribute name=\"a\" />", fetch);
+
+        var sitemap = DataverseAppPublisher.SitemapXml((System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(
+            "{\"areas\":[{\"id\":\"service\",\"title\":{\"en\":\"Contact Us\"},\"groups\":[{\"id\":\"cases\",\"title\":{\"en\":\"Requests\"},\"subAreas\":[{\"table\":\"vsd_contactuscase\"}]},{\"id\":\"work\",\"subAreas\":[]}]}]}")!);
+        Assert.Contains("<SubArea Id=\"sub_vsd_contactuscase\" Entity=\"vsd_contactuscase\" />", sitemap);
+        Assert.DoesNotContain("Id=\"work\"", sitemap);
+        Assert.Contains("<grid", DataverseAppPublisher.LayoutXml("t", ["a"]));
     }
 
     [Fact]

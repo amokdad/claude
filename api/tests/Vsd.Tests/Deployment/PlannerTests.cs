@@ -84,6 +84,19 @@ public class PlannerTests
     }
 
     [Fact]
+    public void Kept_wider_runtime_column_is_not_reported_as_drift()
+    {
+        var desired = Components();
+        var hash = desired.Single(c => c.Kind == "column" && c.Key == "vsd_serviceconfig.vsd_definitionhash");
+        var wide = (System.Text.Json.Nodes.JsonObject)hash.Spec.DeepClone();
+        wide["maxLength"] = 100;
+        var live = desired.Select(c => c == hash ? c with { Spec = wide } : c).ToList();
+        var plan = DeploymentPlanner.Plan("svc", "1.2.1", "Dev", desired, desired, Live(live));
+        Assert.DoesNotContain(plan.Warnings, w => w.Key == hash.Key);
+        Assert.Equal(0, plan.Summary.Drifted);
+    }
+
+    [Fact]
     public void Column_type_change_blocks_and_shrink_warns()
     {
         var before = Components();
