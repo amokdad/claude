@@ -1,15 +1,19 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Vsd.Compiler.Deployment;
 using Vsd.Domain.Services;
+using Vsd.Infrastructure.Audit;
+using Vsd.Infrastructure.Deployment;
 using Vsd.Infrastructure.Persistence;
+using Vsd.Infrastructure.Versioning;
 
 namespace Vsd.Infrastructure;
 
 public static class DependencyInjection
 {
     /// <summary>
-    /// Registers persistence. Provider is config-driven:
+    /// Registers persistence plus the services built on it (versions, audit trail, deployments). Provider is config-driven:
     ///   "Database:Provider": "Sqlite" (default) | "SqlServer"
     ///   "ConnectionStrings:Vsd": provider connection string
     /// Switching to SQL Server later is a config change only.
@@ -34,6 +38,13 @@ public static class DependencyInjection
             }
         });
         services.AddScoped<IServiceRepository, ServiceRepository>();
+        services.AddScoped<AuditLog>();
+        services.AddScoped<VersionService>();
+        services.AddScoped<DeploymentService>();
+        services.AddScoped<SimulatedDeploymentTarget>();
+        services.AddScoped<IDeploymentTarget>(sp => sp.GetRequiredService<SimulatedDeploymentTarget>());
+        services.AddScoped<IDeploymentTarget, DataverseDeploymentTarget>();
+        services.AddSingleton<DeploymentQueue>();
         return services;
     }
 }

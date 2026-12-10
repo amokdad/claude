@@ -1,70 +1,281 @@
+using System.Text.Json.Nodes;
+using Vsd.Compiler.Components;
 using Vsd.Domain.Definition;
 
 namespace Vsd.Compiler.Generators.PowerPages;
 
 /// <summary>
-/// STUB (owned by the Compiler/Power Pages workstream). Emits the portal side: web roles, table
-/// permissions, one page per portal step with its form, and bilingual content snippets.
-/// Next step: emit Power Pages site YAML (pac pages upload format).
+/// Power Pages site content for the applicant side: web roles, table permissions (global, contact, account,
+/// self, parent scopes), multistep (advanced) and basic forms for portal steps, the service landing page,
+/// one page per portal step, an applicant dashboard (my requests list + request details), site settings
+/// (incl. Web API enablement) and bilingual content snippets.
 /// </summary>
-public sealed class PowerPagesGenerator : IArtifactGenerator
+public sealed class PowerPagesGenerator : ComponentGenerator
 {
-    public string Target => "powerpages";
+    public override string Target => "powerpages";
 
-    public IEnumerable<GeneratedArtifact> Generate(ServiceDefinition def)
+    /// <summary>Dataverse values of adx_entitypermission scope.</summary>
+    public static int ScopeValue(PermissionScope scope) => scope switch
     {
-        var key = def.Metadata.Id;
+        PermissionScope.Global => 756150000,
+        PermissionScope.Contact => 756150001,
+        PermissionScope.Account => 756150002,
+        PermissionScope.Parent => 756150003,
+        PermissionScope.Self => 756150004,
+        _ => 756150000,
+    };
+
+    protected override void Build(GeneratorContext ctx)
+    {
+        var def = ctx.Definition;
+        var ix = new ServiceIndex(def);
+        var key = ctx.ServiceKey;
+        var url = Naming.Kebab(key);
+        var caseTable = ix.CaseTableName;
+
+        // Web roles and table permissions.
         var external = (def.Org?.Roles ?? []).Where(r => r.Audience == RoleAudience.External || (r.WebRoles?.Count ?? 0) > 0).ToList();
+        var webRoles = external.SelectMany(r => r.WebRoles ?? []).Distinct().Order().ToList();
+        foreach (var w in webRoles)
+            ctx.Add("webRole", w, w, new { name = w, authenticatedUsersRole = false });
 
-        var security = new
+        var permissions = external.SelectMany(r => (r.TablePermissions ?? []).Select(tp => (role: r, tp))).ToList();
+        var permissionNames = permissions.Select(x => x.tp.Name ?? $"{key}-{x.tp.Table}-{x.tp.Scope}").ToHashSet(StringComparer.Ordinal);
+        foreach (var (role, tp) in permissions)
         {
-            webRoles = external.SelectMany(r => r.WebRoles ?? []).Distinct().Order(),
-            tablePermissions = external.SelectMany(r => (r.TablePermissions ?? []).Select(tp => new
+            var name = tp.Name ?? $"{key}-{tp.Table}-{tp.Scope}";
+            var path = $"org.roles[{role.Id}].tablePermissions[{name}]";
+            if (tp.Scope is PermissionScope.Contact or PermissionScope.Account or PermissionScope.Parent && string.IsNullOrWhiteSpace(tp.Relationship))
+                ctx.Warn("permissionRelationship", path, $"Table permission '{name}' with {tp.Scope} scope needs a relationship.");
+            if (tp.Scope == PermissionScope.Parent && (tp.ParentPermission is null || !permissionNames.Contains(tp.ParentPermission)))
+                ctx.Warn("permissionParent", path, $"Table permission '{name}' has Parent scope but its parent permission '{tp.ParentPermission}' is not defined.");
+
+            var deps = (role.WebRoles ?? []).Select(w => $"webRole:{w}").ToList();
+            if (tp.ParentPermission is { } parent) deps.Add($"tablePermission:{parent}");
+            ctx.Add("tablePermission", name, name, new
             {
-                name = tp.Name ?? $"{key}-{tp.Table}-{tp.Scope}",
-                tp.Table,
+                name,
+                table = tp.Table,
                 scope = tp.Scope.ToString(),
-                privileges = (tp.Privileges ?? []).Select(p => p.ToString()),
-                tp.Relationship,
-                tp.ParentPermission,
-                webRoles = r.WebRoles ?? [],
-            })),
-        };
+                scopeValue = ScopeValue(tp.Scope),
+                privileges = (tp.Privileges ?? []).Select(x => x.ToString()).Order().ToList(),
+                relationship = tp.Relationship,
+                parentPermission = tp.ParentPermission,
+                webRoles = (role.WebRoles ?? []).Order().ToList(),
+            }, deps.ToArray());
+        }
 
-        var forms = (def.Forms ?? []).ToDictionary(f => f.Id);
-        var pages = (def.Journey.Steps ?? [])
-            .Where(s => s.Channel == Channel.Portal && s.FormId is not null && forms.ContainsKey(s.FormId))
-            .Select(s =>
+        // Every portal form needs create/write access to its table.
+        foreach (var f in ix.PortalForms)
+        {
+            var table = f.Table ?? caseTable;
+            var covered = permissions.Any(x => string.Equals(x.tp.Table, table, StringComparison.OrdinalIgnoreCase)
+                && (x.tp.Privileges ?? []).Any(pr => pr is Privilege.Create or Privilege.Write));
+            if (!covered)
+                ctx.Warn("portalFormWithoutPermission", $"forms[{f.Id}]", $"Portal form '{f.Id}' writes to '{table}' but no table permission grants create or write on it.");
+        }
+
+        var siteWebRoles = webRoles.Count > 0 ? webRoles : ["Authenticated Users"];
+        var roleDeps = webRoles.Select(w => $"webRole:{w}").ToArray();
+
+        // Forms: wizard or multi-section portal forms become multistep forms, others basic forms.
+        var formComponent = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var f in ix.PortalForms)
+        {
+            var table = f.Table ?? caseTable;
+            var name = $"{url}-{Naming.Kebab(f.Id)}";
+            var mode = f.Mode switch { FormMode.ReadOnly => "ReadOnly", FormMode.Edit => "Edit", _ => "Insert" };
+            var sections = (f.Sections ?? []).Select(sec => new
             {
-                var f = forms[s.FormId];
-                return new
+                id = sec.Id,
+                title = GeneratorContext.Label(sec.Label),
+                columns = sec.Columns ?? 1,
+                conditional = sec.VisibleWhen is not null,
+                fields = (sec.Fields ?? []).Select(fl => new
                 {
-                    stepId = s.Id,
-                    partialUrl = $"{key}-{s.Id}".ToLowerInvariant(),
-                    title = new { en = s.Name.En, ar = s.Name.Ar },
-                    form = new
+                    id = fl.Id,
+                    column = ServiceIndex.BoundColumn(f, fl)?.Column,
+                    type = fl.Type.ToString(),
+                    label = GeneratorContext.Label(fl.Label),
+                    required = fl.FieldRequired ?? false,
+                    conditional = fl.VisibleWhen is not null || fl.RequiredWhen is not null,
+                    accept = fl.File?.Accept,
+                    maxSizeMb = fl.File?.MaxSizeMb,
+                }).ToList(),
+            }).ToList();
+
+            if (f.Wizard == true || sections.Count > 1)
+            {
+                ctx.Add("multistepForm", name, f.Name?.En ?? f.Id, new
+                {
+                    name,
+                    table,
+                    title = GeneratorContext.Label(f.Name),
+                    mode,
+                    authenticationRequired = true,
+                    startStep = sections.FirstOrDefault()?.id,
+                    steps = sections.Select((s, i) => new
                     {
-                        f.Id,
-                        f.Table,
-                        mode = f.Mode?.ToString() ?? "Edit",
-                        multiStep = f.Wizard ?? false,
-                        fields = (f.Sections ?? []).SelectMany(sec => sec.Fields ?? []).Select(fl => new
-                        {
-                            fl.Id,
-                            type = fl.Type.ToString(),
-                            column = fl.Binding?.Column,
-                            required = fl.FieldRequired ?? false,
-                            conditional = fl.VisibleWhen is not null,
-                        }),
-                    },
-                };
-            });
+                        s.id,
+                        s.title,
+                        type = "LoadForm",
+                        order = i + 1,
+                        nextStep = i + 1 < sections.Count ? sections[i + 1].id : null,
+                        s.columns,
+                        s.conditional,
+                        s.fields,
+                    }).ToList(),
+                    webRoles = siteWebRoles,
+                }, roleDeps);
+                formComponent[f.Id] = $"multistepForm:{name}";
+            }
+            else
+            {
+                ctx.Add("basicForm", name, f.Name?.En ?? f.Id, new
+                {
+                    name,
+                    table,
+                    title = GeneratorContext.Label(f.Name),
+                    mode,
+                    authenticationRequired = true,
+                    fields = sections.SelectMany(s => s.fields).ToList(),
+                    webRoles = siteWebRoles,
+                }, roleDeps);
+                formComponent[f.Id] = $"basicForm:{name}";
+            }
+        }
 
-        var snippets = (def.Forms ?? [])
-            .SelectMany(f => (f.Sections ?? []).SelectMany(s => s.Fields ?? []).Select(fl => new { key = $"{key}/{f.Id}/{fl.Id}", en = fl.Label.En, ar = fl.Label.Ar }));
+        // Pages: landing, one per portal step, and the applicant dashboard.
+        var home = $"/{url}/";
+        ctx.Add("webPage", home, def.Metadata.Name.En, new
+        {
+            partialUrl = url,
+            parent = "/",
+            title = GeneratorContext.Label(def.Metadata.Name),
+            summary = GeneratorContext.Label(def.Metadata.Description),
+            template = "ServiceLanding",
+            snippets = new[] { $"{key}/title", $"{key}/description" },
+            requiresSignIn = false,
+        });
 
-        yield return new GeneratedArtifact("powerpages", $"powerpages/{key}/security.json", GeneratorJson.Write(security));
-        yield return new GeneratedArtifact("powerpages", $"powerpages/{key}/pages.json", GeneratorJson.Write(pages));
-        yield return new GeneratedArtifact("powerpages", $"powerpages/{key}/content-snippets.json", GeneratorJson.Write(snippets));
+        var portalSteps = ix.OrderedSteps().Where(s => s.Channel == Channel.Portal && s.Type != StepType.End).ToList();
+        foreach (var s in portalSteps)
+        {
+            var path = $"/{url}/{Naming.Kebab(s.Id)}/";
+            var deps = new List<string> { $"webPage:{home}" };
+            if (s.FormId is { } fid && formComponent.TryGetValue(fid, out var fc)) deps.Add(fc);
+            ctx.Add("webPage", path, s.Name?.En ?? s.Id, new
+            {
+                partialUrl = Naming.Kebab(s.Id),
+                parent = home,
+                stepId = s.Id,
+                stepType = s.Type.ToString(),
+                title = GeneratorContext.Label(s.Name),
+                form = s.FormId is { } f && formComponent.TryGetValue(f, out var fcomp) ? fcomp : null,
+                template = s.Type == StepType.Payment ? "Payment" : "StepForm",
+                requiresSignIn = true,
+                webRoles = siteWebRoles,
+            }, deps.ToArray());
+        }
+
+        var listName = $"{url}-my-requests";
+        var statusValues = ix.StatusValues();
+        var visibleStatuses = (def.Journey?.StatusModel ?? []).Where(s => s.VisibleToApplicant != false && s.Id is not null && statusValues.ContainsKey(s.Id)).ToList();
+        ctx.Add("list", listName, "My requests", new
+        {
+            name = listName,
+            table = caseTable,
+            title = new { en = "My requests", ar = "طلباتي" },
+            columns = new[] { ix.CaseNumberColumn, ix.CaseStatusColumn, "createdon", "modifiedon" },
+            statusFilter = visibleStatuses.Select(s => statusValues[s.Id]).ToList(),
+            detailsPage = $"/{url}/request/",
+            enableTablePermissions = true,
+            pageSize = 10,
+        });
+        ctx.Add("webPage", $"/{url}/my-requests/", "My requests", new
+        {
+            partialUrl = "my-requests",
+            parent = home,
+            title = new { en = "My requests", ar = "طلباتي" },
+            template = "ApplicantDashboard",
+            list = listName,
+            requiresSignIn = true,
+            webRoles = siteWebRoles,
+        }, $"webPage:{home}", $"list:{listName}");
+
+        var detailsForm = $"{url}-request-details";
+        ctx.Add("basicForm", detailsForm, "Request details", new
+        {
+            name = detailsForm,
+            table = caseTable,
+            title = new { en = "Request details", ar = "تفاصيل الطلب" },
+            mode = "ReadOnly",
+            authenticationRequired = true,
+            fields = new[] { ix.CaseNumberColumn, ix.CaseStatusColumn, "createdon" }.Select(c => new { column = c }).ToList(),
+            showTimeline = true,
+            webRoles = siteWebRoles,
+        }, roleDeps);
+        ctx.Add("webPage", $"/{url}/request/", "Request details", new
+        {
+            partialUrl = "request",
+            parent = home,
+            title = new { en = "Request details", ar = "تفاصيل الطلب" },
+            template = "RequestDetails",
+            form = $"basicForm:{detailsForm}",
+            requiresSignIn = true,
+            webRoles = siteWebRoles,
+        }, $"webPage:{home}", $"basicForm:{detailsForm}");
+
+        // Site settings.
+        var portalFields = ix.PortalForms.SelectMany(f => ServiceIndex.Fields(f).Select(fl => (f, fl))).ToList();
+        var fileFields = portalFields.Where(x => x.fl.Type == FieldType.File && x.fl.File is not null).Select(x => x.fl.File).ToList();
+        var webApiColumns = portalFields
+            .Select(x => ServiceIndex.BoundColumn(x.f, x.fl))
+            .Where(b => b is { } v && string.Equals(v.Table, caseTable, StringComparison.OrdinalIgnoreCase))
+            .Select(b => b!.Value.Column)
+            .Concat(new[] { ix.CaseNumberColumn, ix.CaseStatusColumn })
+            .Distinct().Order().ToList();
+        var languages = (def.Metadata.Languages ?? []).Select(l => l.ToString().ToLowerInvariant()).ToList();
+        void Setting(string name, string value) => ctx.Add("siteSetting", name, name, new { name, value });
+        Setting($"VSD/{key}/CaseTable", caseTable);
+        Setting($"VSD/{key}/DefaultLanguage", def.Metadata.DefaultLanguage?.ToString().ToLowerInvariant() ?? "en");
+        Setting($"VSD/{key}/Languages", languages.Count > 0 ? string.Join(',', languages) : "en,ar");
+        Setting($"VSD/{key}/HomePage", home);
+        if (fileFields.Count > 0)
+        {
+            Setting($"VSD/{key}/MaxUploadSizeMb", fileFields.Max(f => f!.MaxSizeMb ?? 10).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Setting($"VSD/{key}/AllowedFileTypes", string.Join(',', fileFields.SelectMany(f => f!.Accept ?? []).Distinct().Order()));
+        }
+        Setting($"Webapi/{caseTable}/enabled", "true");
+        Setting($"Webapi/{caseTable}/fields", string.Join(',', webApiColumns));
+
+        // Bilingual content snippets.
+        void Snippet(string name, LocalizedText? text)
+        {
+            if (text is null) return;
+            if (string.IsNullOrWhiteSpace(text.Ar))
+                ctx.Info("missingArabic", name, $"Snippet '{name}' has no Arabic text; English will be shown.");
+            ctx.Add("contentSnippet", name, name, new { name, value = new { en = text.En, ar = text.Ar ?? text.En } });
+        }
+        Snippet($"{key}/title", def.Metadata.Name);
+        Snippet($"{key}/description", def.Metadata.Description);
+        foreach (var s in portalSteps) Snippet($"{key}/steps/{s.Id}", s.Name);
+        foreach (var s in visibleStatuses) Snippet($"{key}/status/{s.Id}", s.Label);
+        foreach (var (f, fl) in portalFields)
+        {
+            Snippet($"{key}/{f.Id}/{fl.Id}", fl.Label);
+            if (fl.Help is not null) Snippet($"{key}/{f.Id}/{fl.Id}/help", fl.Help);
+        }
+    }
+
+    protected override IEnumerable<GeneratedArtifact> ExtraArtifacts(GeneratorContext ctx)
+    {
+        JsonArray Specs(string kind) => new(ctx.Components.Where(c => c.Kind == kind).Select(c => (JsonNode?)c.Spec.DeepClone()).ToArray());
+        yield return new GeneratedArtifact(Target, $"powerpages/{ctx.ServiceKey}/security.json",
+            new JsonObject { ["webRoles"] = Specs("webRole"), ["tablePermissions"] = Specs("tablePermission") }.ToJsonString(ComponentJson.Indented));
+        yield return new GeneratedArtifact(Target, $"powerpages/{ctx.ServiceKey}/pages.json",
+            new JsonObject { ["pages"] = Specs("webPage"), ["lists"] = Specs("list"), ["multistepForms"] = Specs("multistepForm"), ["basicForms"] = Specs("basicForm") }.ToJsonString(ComponentJson.Indented));
+        yield return new GeneratedArtifact(Target, $"powerpages/{ctx.ServiceKey}/content-snippets.json", Specs("contentSnippet").ToJsonString(ComponentJson.Indented));
+        yield return new GeneratedArtifact(Target, $"powerpages/{ctx.ServiceKey}/site-settings.json", Specs("siteSetting").ToJsonString(ComponentJson.Indented));
     }
 }
