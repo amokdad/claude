@@ -1,0 +1,602 @@
+{
+  "$schema": "../schema/service-definition.schema.json",
+  "schemaVersion": "1.0",
+  "metadata": {
+    "id": "tradeLicenseRenewal",
+    "code": "TL-REN",
+    "name": { "en": "Trade License Renewal", "ar": "تجديد الرخصة التجارية" },
+    "description": {
+      "en": "Renew an existing trade license for 1 to 3 years. Includes document review, optional site inspection, municipality NOC, approval and online payment.",
+      "ar": "تجديد رخصة تجارية قائمة لمدة من سنة إلى ثلاث سنوات، ويشمل مراجعة المستندات والتفتيش الميداني عند الحاجة وعدم ممانعة البلدية والاعتماد والدفع الإلكتروني."
+    },
+    "category": "Licensing",
+    "ownerBusinessUnitId": "buLicensing",
+    "entryChannels": ["portal", "backoffice", "counter"],
+    "languages": ["en", "ar"],
+    "defaultLanguage": "en",
+    "audience": ["business"],
+    "eligibility": {
+      "op": "and",
+      "conditions": [
+        { "op": "compare", "left": "form.license.status", "operator": "in", "right": ["active", "expired"] },
+        { "op": "compare", "left": "form.license.daysToExpiry", "operator": "le", "right": 60 }
+      ]
+    },
+    "primaryTable": "vsd_licenserenewal",
+    "caseNumberFormat": "REN-{yyyy}-{seq:6}",
+    "tags": ["licensing", "renewal", "business"]
+  },
+  "versioning": {
+    "version": "1.2.0",
+    "status": "draft",
+    "basedOnVersion": "1.1.0",
+    "inFlightPolicy": "finishOnOriginal",
+    "changeLog": [
+      { "version": "1.0.0", "summary": "Initial release" },
+      { "version": "1.1.0", "summary": "Added municipality NOC in parallel with inspection" },
+      { "version": "1.2.0", "summary": "Level 2 approval when fee exceeds 3,000 AED; Arabic labels on 9 fields" }
+    ]
+  },
+  "variables": [
+    { "id": "totalFee", "type": "money", "label": { "en": "Total fee", "ar": "إجمالي الرسوم" }, "expression": "sum(fees.amount)" },
+    { "id": "needsInspection", "type": "boolean", "expression": "form.activity.riskLevel == 'high' || form.premisesChanged == true" },
+    { "id": "region", "type": "string", "binding": { "mode": "bound", "table": "account", "column": "address1_stateorprovince", "path": "applicant.account.region", "direction": "read" } }
+  ],
+  "journey": {
+    "startStepId": "submit",
+    "lanes": [
+      { "channel": "portal", "label": { "en": "Portal · Power Pages", "ar": "البوابة" } },
+      { "channel": "backoffice", "label": { "en": "Back office · Dynamics 365", "ar": "المكتب الخلفي" } },
+      { "channel": "system", "label": { "en": "Automated", "ar": "آلي" } }
+    ],
+    "statusModel": [
+      { "id": "submitted", "label": { "en": "Submitted", "ar": "مقدم" }, "category": "open", "visibleToApplicant": true },
+      { "id": "underReview", "label": { "en": "Under review", "ar": "قيد المراجعة" }, "category": "open", "visibleToApplicant": true },
+      { "id": "infoRequested", "label": { "en": "Information requested", "ar": "مطلوب معلومات" }, "category": "pending", "visibleToApplicant": true },
+      { "id": "inspection", "label": { "en": "Inspection", "ar": "التفتيش" }, "category": "open", "visibleToApplicant": true },
+      { "id": "pendingApproval", "label": { "en": "Pending approval", "ar": "بانتظار الاعتماد" }, "category": "open", "visibleToApplicant": true },
+      { "id": "pendingPayment", "label": { "en": "Pending payment", "ar": "بانتظار الدفع" }, "category": "pending", "visibleToApplicant": true },
+      { "id": "completed", "label": { "en": "Completed", "ar": "مكتمل" }, "category": "closedSuccess", "visibleToApplicant": true },
+      { "id": "rejected", "label": { "en": "Rejected", "ar": "مرفوض" }, "category": "closedFailure", "visibleToApplicant": true }
+    ],
+    "steps": [
+      {
+        "id": "submit", "type": "start", "name": { "en": "Submit application", "ar": "تقديم الطلب" },
+        "description": { "en": "Applicant picks the license, confirms company details, chooses a renewal period and uploads the tenancy contract." },
+        "channel": "portal", "actorRoleId": "applicant", "formId": "renewalApplication", "status": "submitted",
+        "assignmentStrategyId": "asgSubmitter",
+        "outcomes": [{ "id": "submitted", "label": { "en": "Submit", "ar": "تقديم" }, "style": "positive" }],
+        "onExit": [
+          { "actionId": "verifyIdentity" },
+          { "actionId": "createRenewalRecord" },
+          { "actionId": "notifyReceipt" }
+        ],
+        "position": { "x": 30, "y": 68 }
+      },
+      {
+        "id": "review", "type": "task", "name": { "en": "Review", "ar": "المراجعة" },
+        "description": { "en": "Reviewer checks documents and activity, then picks an outcome." },
+        "channel": "backoffice", "actorRoleId": "reviewer", "formId": "reviewForm", "status": "underReview",
+        "assignmentStrategyId": "asgReviewByRegion", "slaPolicyId": "slaReview",
+        "outcomes": [
+          { "id": "recommend", "label": { "en": "Recommend", "ar": "توصية" }, "style": "positive" },
+          { "id": "returnForInfo", "label": { "en": "Return for info", "ar": "إعادة لطلب معلومات" }, "style": "neutral", "requiresComment": true, "pausesSla": true },
+          { "id": "reject", "label": { "en": "Reject", "ar": "رفض" }, "style": "negative", "requiresComment": true },
+          { "id": "escalate", "label": { "en": "Escalate", "ar": "تصعيد" }, "style": "neutral", "requiresComment": true }
+        ],
+        "loop": { "maxIterations": 3, "onExceededStepId": "rejected" },
+        "timers": [
+          { "id": "reviewReminder", "after": "P2D", "calendarId": "uaeGov", "interrupting": false, "actions": [{ "actionId": "notifyAssigneeReminder" }] }
+        ],
+        "position": { "x": 300, "y": 268 }
+      },
+      {
+        "id": "info", "type": "task", "name": { "en": "Request info", "ar": "طلب معلومات" },
+        "description": { "en": "Applicant sees what is missing and uploads documents. The case returns to the same reviewer." },
+        "channel": "portal", "actorRoleId": "applicant", "formId": "additionalInfo", "status": "infoRequested",
+        "assignmentStrategyId": "asgSubmitter",
+        "outcomes": [{ "id": "resubmitted", "label": { "en": "Resubmit", "ar": "إعادة التقديم" }, "style": "positive" }],
+        "timers": [
+          { "id": "infoTimeout", "after": "P14D", "interrupting": true, "targetStepId": "rejected", "actions": [{ "actionId": "notifyAutoClosed" }] }
+        ],
+        "position": { "x": 300, "y": 68 }
+      },
+      {
+        "id": "needsInspection", "type": "decision", "name": { "en": "Needs inspection?", "ar": "هل يلزم تفتيش؟" },
+        "channel": "backoffice", "decision": { "mode": "firstMatch" },
+        "position": { "x": 520, "y": 272 }
+      },
+      {
+        "id": "split", "type": "parallelSplit", "name": { "en": "Split", "ar": "تفرع" },
+        "channel": "backoffice", "status": "inspection",
+        "position": { "x": 630, "y": 272 }
+      },
+      {
+        "id": "inspection", "type": "task", "name": { "en": "Site inspection", "ar": "التفتيش الميداني" },
+        "description": { "en": "Inspector visits the premises and records the result with photos." },
+        "channel": "backoffice", "actorRoleId": "inspector", "formId": "inspectionReport",
+        "assignmentStrategyId": "asgInspectorsLeastLoaded", "slaPolicyId": "slaInspection",
+        "outcomes": [
+          { "id": "pass", "label": { "en": "Pass", "ar": "ناجح" }, "style": "positive" },
+          { "id": "fail", "label": { "en": "Fail", "ar": "راسب" }, "style": "negative", "requiresComment": true }
+        ],
+        "position": { "x": 720, "y": 268 }
+      },
+      {
+        "id": "noc", "type": "automated", "name": { "en": "Municipality NOC", "ar": "عدم ممانعة البلدية" },
+        "description": { "en": "Calls the municipality API for a no-objection certificate. Falls back to manual if it fails." },
+        "channel": "system", "actorRoleId": "system",
+        "assignmentStrategyId": "asgSystem",
+        "automated": { "actionIds": ["requestNoc"], "fallbackStepId": "inspection" },
+        "outcomes": [
+          { "id": "issued", "label": { "en": "Issued", "ar": "صادر" }, "style": "positive" },
+          { "id": "refused", "label": { "en": "Refused", "ar": "مرفوض" }, "style": "negative" }
+        ],
+        "position": { "x": 720, "y": 468 }
+      },
+      {
+        "id": "join", "type": "parallelJoin", "name": { "en": "Join · all", "ar": "دمج" },
+        "channel": "backoffice",
+        "join": { "mode": "all", "splitStepId": "split", "cancelRemaining": true, "timeout": "P5D", "onTimeout": "escalate" },
+        "position": { "x": 940, "y": 272 }
+      },
+      {
+        "id": "approve", "type": "approval", "name": { "en": "Approve", "ar": "الاعتماد" },
+        "description": { "en": "Approval chain. Level 2 is added automatically when the fee is above the threshold." },
+        "channel": "backoffice", "actorRoleId": "manager", "formId": "approvalForm", "status": "pendingApproval",
+        "approvalPolicyId": "apRenewal", "slaPolicyId": "slaApproval",
+        "outcomes": [
+          { "id": "approved", "label": { "en": "Approve", "ar": "اعتماد" }, "style": "positive" },
+          { "id": "returned", "label": { "en": "Return", "ar": "إعادة" }, "style": "neutral", "requiresComment": true },
+          { "id": "rejected", "label": { "en": "Reject", "ar": "رفض" }, "style": "negative", "requiresComment": true }
+        ],
+        "position": { "x": 1060, "y": 268 }
+      },
+      {
+        "id": "pay", "type": "payment", "name": { "en": "Pay fees", "ar": "دفع الرسوم" },
+        "description": { "en": "Fee is calculated from period and activity. Applicant pays by card or bank transfer." },
+        "channel": "portal", "actorRoleId": "applicant", "status": "pendingPayment",
+        "assignmentStrategyId": "asgSubmitter",
+        "payment": {
+          "feeIds": ["renewalFee", "highRiskSurcharge", "knowledgeFee"],
+          "currency": "AED", "gateway": "card-gateway", "methods": ["card", "bankTransfer"],
+          "paymentWindow": "P30D", "successOutcomeId": "paid", "failureOutcomeId": "paymentFailed"
+        },
+        "outcomes": [
+          { "id": "paid", "label": { "en": "Paid", "ar": "مدفوع" }, "style": "positive" },
+          { "id": "paymentFailed", "label": { "en": "Payment failed", "ar": "فشل الدفع" }, "style": "negative" }
+        ],
+        "position": { "x": 1260, "y": 68 }
+      },
+      {
+        "id": "issue", "type": "automated", "name": { "en": "Issue certificate", "ar": "إصدار الشهادة" },
+        "description": { "en": "Generates the renewed certificate, extends the expiry date and notifies the applicant." },
+        "channel": "system", "actorRoleId": "system",
+        "automated": { "actionIds": ["extendExpiry", "generateCertificate", "notifyCompleted"] },
+        "outcomes": [{ "id": "issued", "label": { "en": "Issued", "ar": "صادر" }, "style": "positive" }],
+        "position": { "x": 1260, "y": 468 }
+      },
+      {
+        "id": "completed", "type": "end", "name": { "en": "Completed", "ar": "مكتمل" },
+        "channel": "system", "status": "completed", "end": { "result": "success" },
+        "position": { "x": 1460, "y": 472 }
+      },
+      {
+        "id": "rejected", "type": "end", "name": { "en": "Rejected", "ar": "مرفوض" },
+        "channel": "portal", "status": "rejected", "end": { "result": "rejected" },
+        "onEnter": [{ "actionId": "generateRejectionLetter" }, { "actionId": "notifyRejected" }],
+        "position": { "x": 520, "y": 72 }
+      }
+    ],
+    "transitions": [
+      { "id": "t1", "from": "submit", "to": "review", "outcomeId": "submitted", "label": { "en": "Submitted" } },
+      { "id": "t2", "from": "review", "to": "info", "outcomeId": "returnForInfo", "label": { "en": "Return for info" } },
+      { "id": "t3", "from": "info", "to": "review", "outcomeId": "resubmitted", "label": { "en": "Resubmitted" }, "isLoopBack": true },
+      { "id": "t4", "from": "review", "to": "rejected", "outcomeId": "reject", "label": { "en": "Reject" } },
+      { "id": "t5", "from": "review", "to": "needsInspection", "outcomeId": "recommend", "label": { "en": "Recommend" } },
+      { "id": "t5b", "from": "review", "to": "approve", "outcomeId": "escalate", "label": { "en": "Escalate" } },
+      {
+        "id": "t6", "from": "needsInspection", "to": "split", "priority": 1, "label": { "en": "Yes" },
+        "condition": {
+          "op": "or",
+          "conditions": [
+            { "op": "compare", "left": "var.needsInspection", "operator": "eq", "right": true },
+            {
+              "op": "and",
+              "conditions": [
+                { "op": "compare", "left": "var.region", "operator": "eq", "right": "North" },
+                { "op": "compare", "left": "form.renewalPeriodYears", "operator": "ge", "right": 3 }
+              ]
+            }
+          ]
+        }
+      },
+      { "id": "t7", "from": "needsInspection", "to": "approve", "isDefault": true, "label": { "en": "Else (default)" } },
+      { "id": "t8", "from": "split", "to": "inspection" },
+      { "id": "t9", "from": "split", "to": "noc" },
+      { "id": "t10", "from": "inspection", "to": "join", "outcomeId": "pass" },
+      { "id": "t10b", "from": "inspection", "to": "review", "outcomeId": "fail", "isLoopBack": true, "label": { "en": "Inspection failed" } },
+      { "id": "t11", "from": "noc", "to": "join", "outcomeId": "issued" },
+      { "id": "t11b", "from": "noc", "to": "review", "outcomeId": "refused", "isLoopBack": true, "label": { "en": "NOC refused" } },
+      { "id": "t12", "from": "join", "to": "approve" },
+      { "id": "t13", "from": "approve", "to": "pay", "outcomeId": "approved", "label": { "en": "Approved" } },
+      { "id": "t13b", "from": "approve", "to": "review", "outcomeId": "returned", "isLoopBack": true, "label": { "en": "Return" } },
+      { "id": "t13c", "from": "approve", "to": "rejected", "outcomeId": "rejected", "label": { "en": "Reject" } },
+      { "id": "t14", "from": "pay", "to": "issue", "outcomeId": "paid", "label": { "en": "Paid" } },
+      { "id": "t14b", "from": "pay", "to": "rejected", "outcomeId": "paymentFailed", "label": { "en": "Payment window expired" } },
+      { "id": "t15", "from": "issue", "to": "completed", "outcomeId": "issued" }
+    ]
+  },
+  "forms": [
+    {
+      "id": "renewalApplication", "name": { "en": "Renewal application", "ar": "طلب التجديد" },
+      "channel": "portal", "table": "vsd_licenserenewal", "mode": "create", "wizard": true,
+      "sections": [
+        {
+          "id": "license", "label": { "en": "License", "ar": "الرخصة" }, "columns": 2,
+          "fields": [
+            {
+              "id": "license", "type": "lookup", "label": { "en": "Trade license", "ar": "الرخصة التجارية" }, "required": true,
+              "binding": { "mode": "bound", "table": "vsd_licenserenewal", "column": "vsd_licenseid" },
+              "lookup": {
+                "table": "vsd_tradelicense", "displayColumn": "vsd_licensenumber",
+                "filter": { "op": "compare", "left": "record.vsd_accountid", "operator": "eq", "rightRef": "user.accountId" }
+              }
+            },
+            {
+              "id": "companyName", "type": "text", "label": { "en": "Company name", "ar": "اسم الشركة" }, "readOnly": true,
+              "binding": { "mode": "bound", "table": "account", "column": "name", "path": "applicant.account.name", "direction": "read" }
+            },
+            {
+              "id": "activity", "type": "lookup", "label": { "en": "Business activity", "ar": "النشاط التجاري" }, "required": true,
+              "binding": { "mode": "bound", "table": "vsd_licenserenewal", "column": "vsd_activityid" },
+              "lookup": { "table": "vsd_activity", "displayColumn": "vsd_name" }
+            }
+          ]
+        },
+        {
+          "id": "renewal", "label": { "en": "Renewal details", "ar": "تفاصيل التجديد" }, "columns": 2,
+          "fields": [
+            {
+              "id": "renewalPeriodYears", "type": "choice", "label": { "en": "Renewal period", "ar": "مدة التجديد" }, "required": true,
+              "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_renewalperiod" },
+              "optionSetRef": "vsd_renewalperiod"
+            },
+            {
+              "id": "premisesChanged", "type": "boolean", "label": { "en": "Has the premises changed?", "ar": "هل تغير المقر؟" },
+              "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_premiseschanged" },
+              "defaultValue": false
+            },
+            {
+              "id": "newAddress", "type": "address", "label": { "en": "New premises address", "ar": "عنوان المقر الجديد" },
+              "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_newaddress" },
+              "visibleWhen": { "op": "compare", "left": "form.premisesChanged", "operator": "eq", "right": true },
+              "requiredWhen": { "op": "compare", "left": "form.premisesChanged", "operator": "eq", "right": true }
+            },
+            {
+              "id": "contactEmail", "type": "email", "label": { "en": "Contact email", "ar": "البريد الإلكتروني" }, "required": true,
+              "binding": { "mode": "bound", "table": "contact", "column": "emailaddress1", "path": "applicant.contact.emailaddress1" },
+              "validation": [
+                { "type": "pattern", "value": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", "message": { "en": "Enter a valid email address", "ar": "أدخل بريدًا إلكترونيًا صحيحًا" } }
+              ]
+            },
+            {
+              "id": "mobile", "type": "phone", "label": { "en": "Mobile number", "ar": "رقم الهاتف المتحرك" }, "required": true,
+              "binding": { "mode": "bound", "table": "contact", "column": "mobilephone", "path": "applicant.contact.mobilephone" },
+              "validation": [
+                { "type": "pattern", "value": "^\\+9715\\d{8}$", "message": { "en": "Use the format +9715XXXXXXXX", "ar": "استخدم الصيغة ‎+9715XXXXXXXX" } }
+              ]
+            },
+            {
+              "id": "employees", "type": "number", "label": { "en": "Number of employees", "ar": "عدد الموظفين" },
+              "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_employees" },
+              "validation": [
+                { "type": "min", "value": 1, "message": { "en": "At least 1 employee", "ar": "موظف واحد على الأقل" } },
+                { "type": "max", "value": 5000, "message": { "en": "Maximum 5000", "ar": "الحد الأقصى 5000" } }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "documents", "label": { "en": "Documents", "ar": "المستندات" }, "columns": 1,
+          "fields": [
+            {
+              "id": "tenancyContract", "type": "file", "label": { "en": "Tenancy contract", "ar": "عقد الإيجار" }, "required": true,
+              "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_tenancycontract" },
+              "file": { "accept": [".pdf", ".jpg", ".png"], "maxSizeMb": 10, "maxFiles": 1, "documentType": "tenancyContract" },
+              "validation": [
+                { "type": "expression", "expression": "form.tenancyContract.expiryDate >= today() + P6M", "message": { "en": "Tenancy must be valid for at least 6 more months", "ar": "يجب أن يكون عقد الإيجار ساريًا لمدة 6 أشهر على الأقل" }, "runOn": "server" }
+              ]
+            },
+            {
+              "id": "civilDefenceCert", "type": "file", "label": { "en": "Civil defence certificate", "ar": "شهادة الدفاع المدني" },
+              "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_civildefencecert" },
+              "file": { "accept": [".pdf"], "maxSizeMb": 5, "maxFiles": 1 },
+              "visibleWhen": { "op": "compare", "left": "form.activity.riskLevel", "operator": "eq", "right": "high" },
+              "requiredWhen": { "op": "compare", "left": "form.activity.riskLevel", "operator": "eq", "right": "high" }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reviewForm", "name": { "en": "Review", "ar": "المراجعة" }, "channel": "backoffice", "table": "vsd_licenserenewal",
+      "sections": [
+        {
+          "id": "summary", "label": { "en": "Application summary", "ar": "ملخص الطلب" }, "columns": 2,
+          "fields": [
+            { "id": "license", "type": "lookup", "label": { "en": "Trade license", "ar": "الرخصة التجارية" }, "readOnly": true, "binding": { "mode": "bound", "table": "vsd_licenserenewal", "column": "vsd_licenseid" }, "lookup": { "table": "vsd_tradelicense" } },
+            { "id": "renewalPeriodYears", "type": "choice", "label": { "en": "Renewal period", "ar": "مدة التجديد" }, "readOnly": true, "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_renewalperiod" }, "optionSetRef": "vsd_renewalperiod" }
+          ]
+        },
+        {
+          "id": "decision", "label": { "en": "Reviewer notes", "ar": "ملاحظات المراجع" }, "columns": 1,
+          "fields": [
+            { "id": "reviewNotes", "type": "multiline", "label": { "en": "Notes", "ar": "ملاحظات" }, "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_reviewnotes" }, "validation": [{ "type": "maxLength", "value": 2000, "message": { "en": "Max 2000 characters", "ar": "الحد الأقصى 2000 حرف" } }] },
+            { "id": "missingDocs", "type": "multiChoice", "label": { "en": "Missing documents", "ar": "المستندات الناقصة" }, "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_missingdocs" },
+              "options": [
+                { "value": "tenancy", "label": { "en": "Tenancy contract", "ar": "عقد الإيجار" } },
+                { "value": "civilDefence", "label": { "en": "Civil defence certificate", "ar": "شهادة الدفاع المدني" } },
+                { "value": "other", "label": { "en": "Other", "ar": "أخرى" } }
+              ],
+              "visibleWhen": { "op": "compare", "left": "step.review.selectedOutcome", "operator": "eq", "right": "returnForInfo" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "additionalInfo", "name": { "en": "Additional information", "ar": "معلومات إضافية" }, "channel": "portal", "table": "vsd_licenserenewal",
+      "sections": [
+        {
+          "id": "info", "label": { "en": "Requested information", "ar": "المعلومات المطلوبة" }, "columns": 1,
+          "fields": [
+            { "id": "reviewerComment", "type": "readOnlyInfo", "label": { "en": "Reviewer comment", "ar": "تعليق المراجع" }, "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_reviewnotes", "direction": "read" } },
+            { "id": "extraDocs", "type": "file", "label": { "en": "Upload documents", "ar": "رفع المستندات" }, "required": true, "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_extradocs" }, "file": { "accept": [".pdf", ".jpg", ".png"], "maxSizeMb": 10, "maxFiles": 5 } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inspectionReport", "name": { "en": "Inspection report", "ar": "تقرير التفتيش" }, "channel": "backoffice", "table": "vsd_inspection",
+      "sections": [
+        {
+          "id": "result", "label": { "en": "Result", "ar": "النتيجة" }, "columns": 2,
+          "fields": [
+            { "id": "visitDate", "type": "date", "label": { "en": "Visit date", "ar": "تاريخ الزيارة" }, "required": true, "binding": { "mode": "owned", "table": "vsd_inspection", "column": "vsd_visitdate" },
+              "validation": [{ "type": "expression", "expression": "value <= today()", "message": { "en": "Visit date cannot be in the future", "ar": "لا يمكن أن يكون تاريخ الزيارة في المستقبل" } }] },
+            { "id": "photos", "type": "file", "label": { "en": "Photos", "ar": "الصور" }, "binding": { "mode": "owned", "table": "vsd_inspection", "column": "vsd_photos" }, "file": { "accept": [".jpg", ".png"], "maxFiles": 10 } },
+            { "id": "violations", "type": "repeater", "label": { "en": "Violations", "ar": "المخالفات" },
+              "repeater": {
+                "table": "vsd_violation", "maxItems": 20,
+                "fields": [
+                  { "id": "code", "type": "text", "label": { "en": "Code", "ar": "الرمز" }, "required": true, "binding": { "mode": "owned", "table": "vsd_violation", "column": "vsd_code" } },
+                  { "id": "severity", "type": "choice", "label": { "en": "Severity", "ar": "الخطورة" }, "binding": { "mode": "owned", "table": "vsd_violation", "column": "vsd_severity" },
+                    "options": [{ "value": 1, "label": { "en": "Low", "ar": "منخفضة" } }, { "value": 2, "label": { "en": "High", "ar": "عالية" } }] }
+                ]
+              } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "approvalForm", "name": { "en": "Approval", "ar": "الاعتماد" }, "channel": "backoffice", "table": "vsd_licenserenewal",
+      "sections": [
+        {
+          "id": "fees", "label": { "en": "Fees", "ar": "الرسوم" }, "columns": 2,
+          "fields": [
+            { "id": "totalFee", "type": "currency", "label": { "en": "Total fee (AED)", "ar": "إجمالي الرسوم (درهم)" }, "readOnly": true, "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_totalfee" } },
+            { "id": "approverComment", "type": "multiline", "label": { "en": "Comment", "ar": "تعليق" }, "binding": { "mode": "owned", "table": "vsd_licenserenewal", "column": "vsd_approvercomment" } }
+          ]
+        }
+      ]
+    }
+  ],
+  "assignmentStrategies": [
+    { "id": "asgSubmitter", "name": "Submitter (applicant)", "type": "submitter" },
+    { "id": "asgSystem", "name": "System (integration)", "type": "system", "fallbackStrategyId": "asgInspectorsQueue" },
+    { "id": "asgNorthRoundRobin", "name": "Reviewers North round-robin", "type": "roundRobin", "teamId": "teamReviewersNorth" },
+    { "id": "asgSouthLeastLoaded", "name": "Reviewers South least loaded", "type": "leastLoaded", "teamId": "teamReviewersSouth" },
+    { "id": "asgManagersQueue", "name": "Licensing managers queue", "type": "teamQueue", "teamId": "teamLicensingManagers", "queue": "Licensing managers", "claimMode": "claim" },
+    {
+      "id": "asgReviewByRegion", "name": "Review by region", "type": "byFieldValue", "field": "var.region",
+      "valueMap": [
+        { "value": "North", "strategyId": "asgNorthRoundRobin" },
+        { "value": "South", "strategyId": "asgSouthLeastLoaded" },
+        { "isDefault": true, "strategyId": "asgManagersQueue" }
+      ],
+      "useOutOfOfficeDelegates": true, "allowReassign": true
+    },
+    { "id": "asgInspectorsLeastLoaded", "name": "Inspectors least loaded", "type": "leastLoaded", "teamId": "teamInspectors" },
+    { "id": "asgInspectorsQueue", "name": "Inspectors queue", "type": "teamQueue", "teamId": "teamInspectors", "claimMode": "claim" },
+    { "id": "asgDirector", "name": "Director of licensing", "type": "specificUser", "userId": "uKhalid" }
+  ],
+  "approvalPolicies": [
+    {
+      "id": "apRenewal", "name": "Renewal approval chain", "mode": "sequential",
+      "levels": [
+        { "id": "l1", "name": { "en": "Licensing manager", "ar": "مدير الترخيص" }, "assignmentStrategyId": "asgManagersQueue" },
+        { "id": "l2", "name": { "en": "Director", "ar": "المدير" }, "assignmentStrategyId": "asgDirector",
+          "when": { "op": "compare", "left": "var.totalFee", "operator": "gt", "right": 3000 } }
+      ],
+      "allowDelegation": true, "requireCommentOnReject": true,
+      "approveOutcomeId": "approved", "rejectOutcomeId": "rejected", "returnOutcomeId": "returned"
+    },
+    {
+      "id": "apCommittee", "name": "Renewal committee (special cases)", "mode": "committee",
+      "committee": { "teamId": "teamRenewalCommittee", "quorumType": "count", "quorumValue": 2, "rejectRule": "anyReject", "chairUserId": "uKhalid" },
+      "approveOutcomeId": "approved", "rejectOutcomeId": "rejected"
+    }
+  ],
+  "sla": {
+    "calendars": [
+      {
+        "id": "uaeGov", "name": "UAE government working week", "timeZone": "Asia/Dubai",
+        "workingDays": ["mon", "tue", "wed", "thu", "fri"],
+        "workingHours": { "start": "07:30", "end": "15:30" },
+        "holidays": [
+          { "date": "2026-12-02", "name": "National Day" },
+          { "date": "2026-12-03", "name": "National Day holiday" }
+        ]
+      }
+    ],
+    "serviceSlaPolicyId": "slaEndToEnd",
+    "policies": [
+      {
+        "id": "slaEndToEnd", "name": "End to end", "target": "P10D", "calendarId": "uaeGov",
+        "pauseOnStatuses": ["infoRequested", "pendingPayment"],
+        "warnings": [{ "atPercent": 80, "actions": [{ "actionId": "notifyManagerWarning" }] }],
+        "onBreach": [{ "actionId": "escalateToManagers" }]
+      },
+      {
+        "id": "slaReview", "name": "Review", "target": "P3D", "calendarId": "uaeGov",
+        "pauseWhen": { "op": "compare", "left": "case.status", "operator": "eq", "right": "infoRequested" },
+        "warnings": [{ "atPercent": 75, "actions": [{ "actionId": "notifyAssigneeReminder" }] }],
+        "onBreach": [{ "actionId": "escalateToManagers" }]
+      },
+      { "id": "slaInspection", "name": "Inspection", "target": "P5D", "calendarId": "uaeGov", "onBreach": [{ "actionId": "notifyManagerWarning" }] },
+      { "id": "slaApproval", "name": "Approval", "target": "P2D", "calendarId": "uaeGov", "onBreach": [{ "actionId": "notifyManagerWarning" }] }
+    ]
+  },
+  "actions": [
+    { "id": "verifyIdentity", "name": "Verify applicant identity", "type": "callApi",
+      "callApi": { "connectorKey": "national-id", "method": "POST", "path": "/verify",
+        "requestMapping": [{ "source": "applicant.contact.emiratesId", "target": "idNumber" }],
+        "responseMapping": [{ "source": "verified", "target": "case.vsd_identityverified" }] },
+      "retry": { "maxAttempts": 3, "backoff": "PT1M" } },
+    { "id": "createRenewalRecord", "name": "Create license renewal record", "type": "createRecord",
+      "createRecord": { "table": "vsd_licenserenewal", "relateToCase": true, "values": [{ "source": "form.license", "target": "vsd_licenseid" }] } },
+    { "id": "notifyReceipt", "name": "Receipt to applicant", "type": "notify",
+      "notify": { "channels": ["email", "sms"], "recipients": ["applicant"], "templateId": "tl-receipt" } },
+    { "id": "notifyAssigneeReminder", "type": "notify", "notify": { "channels": ["email", "teams"], "recipients": ["assignee"], "templateId": "task-reminder" } },
+    { "id": "notifyManagerWarning", "type": "notify", "notify": { "channels": ["email"], "recipients": ["team:teamLicensingManagers"], "templateId": "sla-warning" } },
+    { "id": "escalateToManagers", "type": "escalate", "params": { "toStrategyId": "asgManagersQueue" } },
+    { "id": "notifyAutoClosed", "type": "notify", "notify": { "channels": ["email", "portal"], "recipients": ["applicant"], "templateId": "auto-closed" } },
+    { "id": "requestNoc", "name": "Request municipality NOC", "type": "callApi",
+      "callApi": { "connectorKey": "municipality", "method": "POST", "path": "/noc",
+        "requestMapping": [{ "source": "form.license.number", "target": "licenseNo" }],
+        "responseMapping": [{ "source": "status", "target": "step.noc.outcome" }] },
+      "async": true, "retry": { "maxAttempts": 3, "backoff": "PT10M" } },
+    { "id": "extendExpiry", "type": "updateField", "updateField": { "target": "form.license.vsd_expirydate", "valueExpression": "addYears(form.license.vsd_expirydate, form.renewalPeriodYears)" } },
+    { "id": "generateCertificate", "type": "generateDocument", "generateDocument": { "templateId": "tl-certificate", "format": "pdf", "attachTo": "case" } },
+    { "id": "notifyCompleted", "type": "notify", "notify": { "channels": ["email", "sms", "portal"], "recipients": ["applicant"], "templateId": "tl-completed" } },
+    { "id": "generateRejectionLetter", "type": "generateDocument", "generateDocument": { "templateId": "tl-rejection", "format": "pdf", "attachTo": "case" } },
+    { "id": "notifyRejected", "type": "notify", "notify": { "channels": ["email", "portal"], "recipients": ["applicant"], "templateId": "tl-rejected" } }
+  ],
+  "fees": [
+    { "id": "renewalFee", "name": { "en": "Renewal fee", "ar": "رسوم التجديد" }, "amountExpression": "form.renewalPeriodYears * 1500", "currency": "AED", "vatPercent": 0, "glCode": "4010" },
+    { "id": "highRiskSurcharge", "name": { "en": "High-risk activity surcharge", "ar": "رسوم إضافية للنشاط عالي الخطورة" }, "amount": 750, "currency": "AED",
+      "when": { "op": "compare", "left": "form.activity.riskLevel", "operator": "eq", "right": "high" }, "glCode": "4011" },
+    { "id": "knowledgeFee", "name": { "en": "Knowledge fee", "ar": "رسوم المعرفة" }, "amount": 10, "currency": "AED", "glCode": "4090" }
+  ],
+  "org": {
+    "businessUnits": [
+      { "id": "buRoot", "name": "Economic Development Department", "mode": "bound" },
+      { "id": "buLicensing", "name": "Licensing", "parentId": "buRoot", "mode": "bound" },
+      { "id": "buNorth", "name": "North region", "parentId": "buLicensing", "mode": "bound" },
+      { "id": "buSouth", "name": "South region", "parentId": "buLicensing", "mode": "bound" },
+      { "id": "buInspections", "name": "Inspections", "parentId": "buRoot", "mode": "owned" }
+    ],
+    "users": [
+      { "id": "uOmar", "name": "Omar Saleh", "title": "Senior reviewer", "businessUnitId": "buNorth", "roleIds": ["reviewer"] },
+      { "id": "uLayla", "name": "Layla Nasser", "title": "Reviewer", "businessUnitId": "buNorth", "roleIds": ["reviewer"], "outOfOffice": { "until": "2026-12-18", "delegateUserId": "uYousef" } },
+      { "id": "uYousef", "name": "Yousef Karim", "title": "Reviewer", "businessUnitId": "buNorth", "roleIds": ["reviewer"] },
+      { "id": "uHuda", "name": "Huda Rahman", "title": "Reviewer", "businessUnitId": "buSouth", "roleIds": ["reviewer"] },
+      { "id": "uTariq", "name": "Tariq Aziz", "title": "Reviewer", "businessUnitId": "buSouth", "roleIds": ["reviewer"] },
+      { "id": "uRami", "name": "Rami Haddad", "title": "Field inspector", "businessUnitId": "buInspections", "roleIds": ["inspector"] },
+      { "id": "uNadia", "name": "Nadia Fares", "title": "Field inspector", "businessUnitId": "buInspections", "roleIds": ["inspector"] },
+      { "id": "uSara", "name": "Sara Ibrahim", "title": "Licensing manager", "businessUnitId": "buLicensing", "roleIds": ["manager"], "managerUserId": "uKhalid" },
+      { "id": "uFaisal", "name": "Faisal Omar", "title": "Licensing manager", "businessUnitId": "buLicensing", "roleIds": ["manager"], "managerUserId": "uKhalid" },
+      { "id": "uKhalid", "name": "Khalid Al Mansoori", "title": "Director of licensing", "businessUnitId": "buLicensing", "roleIds": ["director"] },
+      { "id": "uMona", "name": "Mona Saeed", "title": "Legal advisor", "businessUnitId": "buLicensing", "roleIds": ["auditor"] }
+    ],
+    "teams": [
+      { "id": "teamReviewersNorth", "name": "Reviewers – North", "type": "owner", "businessUnitId": "buNorth", "memberUserIds": ["uOmar", "uLayla", "uYousef"], "roleIds": ["reviewer"], "mode": "bound" },
+      { "id": "teamReviewersSouth", "name": "Reviewers – South", "type": "owner", "businessUnitId": "buSouth", "memberUserIds": ["uHuda", "uTariq"], "roleIds": ["reviewer"], "mode": "bound" },
+      { "id": "teamInspectors", "name": "Inspectors", "type": "owner", "hasQueue": true, "businessUnitId": "buInspections", "memberUserIds": ["uRami", "uNadia"], "roleIds": ["inspector"], "mode": "owned" },
+      { "id": "teamLicensingManagers", "name": "Licensing managers", "type": "owner", "hasQueue": true, "businessUnitId": "buLicensing", "memberUserIds": ["uSara", "uFaisal"], "roleIds": ["manager"], "mode": "bound" },
+      { "id": "teamRenewalCommittee", "name": "Renewal committee", "type": "access", "businessUnitId": "buLicensing", "memberUserIds": ["uSara", "uKhalid", "uMona"], "mode": "owned" }
+    ],
+    "roles": [
+      {
+        "id": "applicant", "name": { "en": "Applicant", "ar": "مقدم الطلب" }, "audience": "external", "mode": "owned",
+        "webRoles": ["License applicant"],
+        "tablePermissions": [
+          { "name": "Renewals - own account", "table": "vsd_licenserenewal", "scope": "account", "privileges": ["read", "write", "create", "append", "appendTo"], "relationship": "vsd_account_licenserenewal" },
+          { "name": "Licenses - own account", "table": "vsd_tradelicense", "scope": "account", "privileges": ["read", "appendTo"], "relationship": "vsd_account_tradelicense" },
+          { "name": "Renewal notes", "table": "annotation", "scope": "parent", "privileges": ["read", "create", "append"], "parentPermission": "Renewals - own account", "relationship": "vsd_licenserenewal_Annotations" }
+        ]
+      },
+      { "id": "reviewer", "name": { "en": "Reviewer", "ar": "مراجع" }, "audience": "internal", "mode": "owned", "dataverseSecurityRoles": ["Licensing reviewer"] },
+      { "id": "inspector", "name": { "en": "Inspector", "ar": "مفتش" }, "audience": "internal", "mode": "bound", "dataverseSecurityRoles": ["Field inspector"] },
+      { "id": "manager", "name": { "en": "Manager", "ar": "مدير" }, "audience": "internal", "mode": "bound", "dataverseSecurityRoles": ["Licensing manager"] },
+      { "id": "director", "name": { "en": "Director", "ar": "مدير الإدارة" }, "audience": "internal", "mode": "bound", "dataverseSecurityRoles": ["Licensing manager", "Director flag"] },
+      { "id": "auditor", "name": { "en": "Auditor", "ar": "مدقق" }, "audience": "internal", "mode": "bound", "dataverseSecurityRoles": ["Auditor (read only)"] },
+      { "id": "system", "name": { "en": "System", "ar": "النظام" }, "audience": "internal", "mode": "owned", "dataverseSecurityRoles": ["VSD runtime"] }
+    ]
+  },
+  "data": {
+    "publisherPrefix": "vsd",
+    "solutionName": "TradeLicenseRenewal",
+    "choices": [
+      {
+        "name": "vsd_renewalperiod", "mode": "owned", "isGlobal": true,
+        "options": [
+          { "value": 1, "label": { "en": "1 year", "ar": "سنة واحدة" } },
+          { "value": 2, "label": { "en": "2 years", "ar": "سنتان" } },
+          { "value": 3, "label": { "en": "3 years", "ar": "ثلاث سنوات" } }
+        ]
+      }
+    ],
+    "tables": [
+      {
+        "logicalName": "vsd_licenserenewal", "displayName": { "en": "License renewal", "ar": "تجديد الرخصة" }, "mode": "owned", "isCaseTable": true,
+        "ownership": "userOrTeam", "primaryColumn": "vsd_name",
+        "columns": [
+          { "logicalName": "vsd_name", "type": "autoNumber", "autoNumberFormat": "REN-{DATETIMEUTC:yyyy}-{SEQNUM:6}", "mode": "owned" },
+          { "logicalName": "vsd_licenseid", "type": "lookup", "lookupTable": "vsd_tradelicense", "required": true, "mode": "owned" },
+          { "logicalName": "vsd_activityid", "type": "lookup", "lookupTable": "vsd_activity", "mode": "owned" },
+          { "logicalName": "vsd_renewalperiod", "type": "choice", "choiceSetRef": "vsd_renewalperiod", "mode": "owned" },
+          { "logicalName": "vsd_premiseschanged", "type": "boolean", "mode": "owned" },
+          { "logicalName": "vsd_newaddress", "type": "memo", "mode": "owned" },
+          { "logicalName": "vsd_employees", "type": "integer", "mode": "owned" },
+          { "logicalName": "vsd_tenancycontract", "type": "file", "mode": "owned" },
+          { "logicalName": "vsd_civildefencecert", "type": "file", "mode": "owned" },
+          { "logicalName": "vsd_extradocs", "type": "file", "mode": "owned" },
+          { "logicalName": "vsd_reviewnotes", "type": "memo", "maxLength": 2000, "mode": "owned" },
+          { "logicalName": "vsd_missingdocs", "type": "multiChoice", "mode": "owned" },
+          { "logicalName": "vsd_totalfee", "type": "money", "precision": 2, "mode": "owned" },
+          { "logicalName": "vsd_approvercomment", "type": "memo", "mode": "owned" },
+          { "logicalName": "vsd_identityverified", "type": "boolean", "mode": "owned" }
+        ],
+        "relationships": [
+          { "name": "vsd_account_licenserenewal", "type": "manyToOne", "relatedTable": "account", "lookupColumn": "vsd_accountid" },
+          { "name": "vsd_licenserenewal_inspection", "type": "oneToMany", "relatedTable": "vsd_inspection" }
+        ]
+      },
+      {
+        "logicalName": "vsd_tradelicense", "displayName": { "en": "Trade license", "ar": "الرخصة التجارية" }, "mode": "bound",
+        "columns": [
+          { "logicalName": "vsd_licensenumber", "type": "string", "mode": "bound" },
+          { "logicalName": "vsd_expirydate", "type": "date", "mode": "bound" },
+          { "logicalName": "vsd_accountid", "type": "lookup", "lookupTable": "account", "mode": "bound" }
+        ]
+      },
+      {
+        "logicalName": "vsd_inspection", "displayName": { "en": "Inspection", "ar": "التفتيش" }, "mode": "owned",
+        "columns": [
+          { "logicalName": "vsd_visitdate", "type": "date", "required": true, "mode": "owned" },
+          { "logicalName": "vsd_photos", "type": "file", "mode": "owned" }
+        ]
+      },
+      {
+        "logicalName": "vsd_violation", "displayName": { "en": "Violation", "ar": "مخالفة" }, "mode": "owned",
+        "columns": [
+          { "logicalName": "vsd_code", "type": "string", "maxLength": 50, "mode": "owned" },
+          { "logicalName": "vsd_severity", "type": "choice", "mode": "owned" }
+        ]
+      },
+      { "logicalName": "account", "displayName": { "en": "Account", "ar": "الحساب" }, "mode": "bound" },
+      { "logicalName": "contact", "displayName": { "en": "Contact", "ar": "جهة الاتصال" }, "mode": "bound" }
+    ]
+  }
+}

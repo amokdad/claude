@@ -1,0 +1,21 @@
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+# .NET
+bin/
+obj/
+*.user
+.vs/
+TestResults/
+# Local data / secrets
+*.db
+*.db-shm
+*.db-wal
+appsettings.*.local.json
+.env
+.env.*
+!.env.example
+# Editors / OS
+.idea/
+.DS_Store

@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Pure domain: no infrastructure dependencies. Definition/*.g.cs is generated from /schema. -->
+</Project>

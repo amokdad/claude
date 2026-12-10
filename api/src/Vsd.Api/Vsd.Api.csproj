@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vsd.Domain\Vsd.Domain.csproj" />
+    <ProjectReference Include="..\Vsd.Infrastructure\Vsd.Infrastructure.csproj" />
+    <ProjectReference Include="..\Vsd.Dataverse\Vsd.Dataverse.csproj" />
+    <ProjectReference Include="..\Vsd.Compiler\Vsd.Compiler.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\..\samples\*.json" LinkBase="Samples" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vsd.Tests" />
+  </ItemGroup>
+</Project>

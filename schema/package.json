@@ -1,0 +1,17 @@
+{
+  "name": "@vsd/schema",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Service definition JSON Schema, validation and code generation (TS + C#).",
+  "type": "module",
+  "scripts": {
+    "validate": "node scripts/validate.mjs",
+    "generate": "node scripts/generate.mjs",
+    "check": "npm run validate && node scripts/generate.mjs --check"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "quicktype-core": "^26.0.0"
+  }
+}

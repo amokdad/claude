@@ -1,0 +1,6 @@
+{
+  "Database": { "Provider": "SqlServer" },
+  "ConnectionStrings": {
+    "Vsd": "Server=localhost;Database=Vsd;Trusted_Connection=True;TrustServerCertificate=True"
+  }
+}

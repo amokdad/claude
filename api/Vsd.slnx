@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Vsd.Api/Vsd.Api.csproj" />
+    <Project Path="src/Vsd.Compiler/Vsd.Compiler.csproj" />
+    <Project Path="src/Vsd.Dataverse/Vsd.Dataverse.csproj" />
+    <Project Path="src/Vsd.Domain/Vsd.Domain.csproj" />
+    <Project Path="src/Vsd.Infrastructure/Vsd.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Vsd.Tests/Vsd.Tests.csproj" />
+  </Folder>
+</Solution>

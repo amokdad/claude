@@ -1,0 +1,2455 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://visual-service-designer.local/schema/service-definition/1.0.json",
+  "title": "ServiceDefinition",
+  "description": "Complete, versioned definition of one e-service: metadata, journey, forms, rules, SLA, org mapping and data bindings. This document is the single contract between the designer (web), the API, the compiler (Dataverse + Power Pages generators) and the runtime plugins.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "metadata",
+    "versioning",
+    "journey"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Version of this JSON Schema the document conforms to."
+    },
+    "metadata": {
+      "$ref": "#/definitions/ServiceMetadata"
+    },
+    "versioning": {
+      "$ref": "#/definitions/Versioning"
+    },
+    "variables": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Variable"
+      },
+      "description": "Case-level variables usable in expressions and actions."
+    },
+    "journey": {
+      "$ref": "#/definitions/Journey"
+    },
+    "subProcesses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/SubProcess"
+      },
+      "description": "Reusable embedded journeys referenced by subProcess steps."
+    },
+    "forms": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Form"
+      }
+    },
+    "assignmentStrategies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/AssignmentStrategy"
+      }
+    },
+    "approvalPolicies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ApprovalPolicy"
+      }
+    },
+    "sla": {
+      "$ref": "#/definitions/SlaConfig"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ServiceAction"
+      }
+    },
+    "fees": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/Fee"
+      }
+    },
+    "org": {
+      "$ref": "#/definitions/OrgModel"
+    },
+    "data": {
+      "$ref": "#/definitions/DataModel"
+    }
+  },
+  "definitions": {
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9_\\-]*$",
+      "description": "Stable machine id, unique within its collection."
+    },
+    "LocalizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "en"
+      ],
+      "properties": {
+        "en": {
+          "type": "string"
+        },
+        "ar": {
+          "type": "string"
+        }
+      }
+    },
+    "Position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "description": "Canvas position for the designer (React Flow). Ignored by the compiler."
+    },
+    "Channel": {
+      "type": "string",
+      "enum": [
+        "portal",
+        "backoffice",
+        "system"
+      ],
+      "description": "Where a step runs: portal = Power Pages, backoffice = Dynamics 365 model-driven app, system = automated (plugin, Power Automate, integration)."
+    },
+    "EntryChannel": {
+      "type": "string",
+      "enum": [
+        "portal",
+        "backoffice",
+        "mobile",
+        "api",
+        "email",
+        "counter"
+      ]
+    },
+    "Duration": {
+      "type": "string",
+      "pattern": "^P(?!$)(\\d+Y)?(\\d+M)?(\\d+W)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+S)?)?$",
+      "description": "ISO 8601 duration, e.g. P5D, PT4H."
+    },
+    "ServiceMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "code",
+        "name",
+        "entryChannels"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "code": {
+          "type": "string",
+          "description": "Business code, e.g. TL-REN."
+        },
+        "name": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "description": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "category": {
+          "type": "string"
+        },
+        "ownerBusinessUnitId": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "entryChannels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/EntryChannel"
+          },
+          "uniqueItems": true
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Language"
+          },
+          "default": [
+            "en",
+            "ar"
+          ]
+        },
+        "defaultLanguage": {
+          "$ref": "#/definitions/Language"
+        },
+        "audience": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Audience"
+          }
+        },
+        "eligibility": {
+          "$ref": "#/definitions/Condition",
+          "description": "Who may start the service."
+        },
+        "primaryTable": {
+          "type": "string",
+          "description": "Logical name of the Dataverse table holding the case record."
+        },
+        "caseNumberFormat": {
+          "type": "string",
+          "description": "e.g. REN-{yyyy}-{seq:6}"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Versioning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "status"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "status": {
+          "$ref": "#/definitions/DefinitionStatus"
+        },
+        "basedOnVersion": {
+          "type": "string"
+        },
+        "effectiveFrom": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "effectiveTo": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "inFlightPolicy": {
+          "$ref": "#/definitions/InFlightPolicy"
+        },
+        "stepMapping": {
+          "type": "array",
+          "description": "When migrating in-flight cases: old step id -> new step id.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "fromStepId",
+              "toStepId"
+            ],
+            "properties": {
+              "fromStepId": {
+                "type": "string"
+              },
+              "toStepId": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "changeLog": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "summary"
+            ],
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "author": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        }
+      }
+    },
+    "Variable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "type": {
+          "$ref": "#/definitions/VariableType"
+        },
+        "label": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "defaultValue": {},
+        "expression": {
+          "type": "string",
+          "description": "Computed variable, e.g. form.period * fee.base"
+        },
+        "binding": {
+          "$ref": "#/definitions/DataBinding"
+        }
+      }
+    },
+    "Condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "op"
+      ],
+      "description": "Recursive rule expression. Group: op=and|or|not with conditions. Leaf: op=compare with left/operator/right, or op=expr with a free expression.",
+      "properties": {
+        "op": {
+          "$ref": "#/definitions/ConditionOp"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Condition"
+          }
+        },
+        "left": {
+          "type": "string",
+          "description": "Path such as form.applicant.region, case.feeAmount, var.x, step.review.outcome, user.roles"
+        },
+        "operator": {
+          "$ref": "#/definitions/ConditionOperator"
+        },
+        "right": {
+          "description": "Literal value, array for in/between, or {\"ref\": path}."
+        },
+        "rightRef": {
+          "type": "string",
+          "description": "Compare against another path instead of a literal."
+        },
+        "expression": {
+          "type": "string",
+          "description": "Used when op=expr."
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "Journey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "startStepId",
+        "steps",
+        "transitions"
+      ],
+      "properties": {
+        "startStepId": {
+          "type": "string"
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "channel",
+              "label"
+            ],
+            "properties": {
+              "channel": {
+                "$ref": "#/definitions/Channel"
+              },
+              "label": {
+                "$ref": "#/definitions/LocalizedText"
+              }
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Step"
+          }
+        },
+        "transitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Transition"
+          }
+        },
+        "statusModel": {
+          "type": "array",
+          "description": "Case statuses shown to applicant/back office (maps to Dataverse status reason).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/definitions/Identifier"
+              },
+              "label": {
+                "$ref": "#/definitions/LocalizedText"
+              },
+              "category": {
+                "$ref": "#/definitions/StatusCategory"
+              },
+              "visibleToApplicant": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "StepType": {
+      "type": "string",
+      "enum": [
+        "start",
+        "task",
+        "approval",
+        "decision",
+        "parallelSplit",
+        "parallelJoin",
+        "subProcess",
+        "payment",
+        "automated",
+        "timer",
+        "notification",
+        "end"
+      ]
+    },
+    "Step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "type": {
+          "$ref": "#/definitions/StepType"
+        },
+        "name": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "description": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "channel": {
+          "$ref": "#/definitions/Channel"
+        },
+        "actorRoleId": {
+          "type": "string",
+          "description": "Org role that performs the step (for display and permissions)."
+        },
+        "formId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "statusModel id set when the case enters this step."
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Outcome"
+          }
+        },
+        "assignmentStrategyId": {
+          "type": "string"
+        },
+        "approvalPolicyId": {
+          "type": "string",
+          "description": "Required for type=approval."
+        },
+        "slaPolicyId": {
+          "type": "string"
+        },
+        "onEnter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionInvocation"
+          }
+        },
+        "onExit": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionInvocation"
+          }
+        },
+        "timers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BoundaryTimer"
+          }
+        },
+        "decision": {
+          "$ref": "#/definitions/DecisionConfig"
+        },
+        "join": {
+          "$ref": "#/definitions/JoinConfig"
+        },
+        "subProcess": {
+          "$ref": "#/definitions/SubProcessCall"
+        },
+        "payment": {
+          "$ref": "#/definitions/PaymentConfig"
+        },
+        "automated": {
+          "$ref": "#/definitions/AutomatedConfig"
+        },
+        "timer": {
+          "$ref": "#/definitions/TimerConfig"
+        },
+        "loop": {
+          "$ref": "#/definitions/LoopGuard"
+        },
+        "end": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "result": {
+              "$ref": "#/definitions/EndResult"
+            }
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "readRoleIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "editRoleIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "position": {
+          "$ref": "#/definitions/Position"
+        }
+      }
+    },
+    "Outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "label": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "style": {
+          "$ref": "#/definitions/OutcomeStyle"
+        },
+        "requiresComment": {
+          "type": "boolean"
+        },
+        "pausesSla": {
+          "type": "boolean"
+        },
+        "visibleWhen": {
+          "$ref": "#/definitions/Condition"
+        }
+      }
+    },
+    "Transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "from",
+        "to"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "outcomeId": {
+          "type": "string",
+          "description": "Fires when the source step completes with this outcome."
+        },
+        "condition": {
+          "$ref": "#/definitions/Condition"
+        },
+        "priority": {
+          "type": "integer",
+          "description": "Evaluation order for decisions; lower first."
+        },
+        "isDefault": {
+          "type": "boolean",
+          "description": "Taken when no other transition matches (else path)."
+        },
+        "label": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "isLoopBack": {
+          "type": "boolean",
+          "description": "Marks a back edge (e.g. return for info)."
+        }
+      }
+    },
+    "DecisionConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "$ref": "#/definitions/DecisionMode"
+        }
+      }
+    },
+    "JoinConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "$ref": "#/definitions/JoinMode"
+        },
+        "quorum": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Branches that must complete when mode=quorum."
+        },
+        "splitStepId": {
+          "type": "string",
+          "description": "Matching parallelSplit step."
+        },
+        "cancelRemaining": {
+          "type": "boolean",
+          "description": "Cancel still-running branches once the join fires."
+        },
+        "timeout": {
+          "$ref": "#/definitions/Duration"
+        },
+        "onTimeout": {
+          "type": "string",
+          "enum": [
+            "continue",
+            "escalate",
+            "fail"
+          ]
+        }
+      }
+    },
+    "SubProcess": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "journey"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "journey": {
+          "$ref": "#/definitions/Journey"
+        }
+      }
+    },
+    "SubProcessCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subProcessId": {
+          "type": "string",
+          "description": "Embedded sub-process in this definition."
+        },
+        "serviceId": {
+          "type": "string",
+          "description": "Or another published service."
+        },
+        "serviceVersion": {
+          "type": "string"
+        },
+        "waitForCompletion": {
+          "type": "boolean",
+          "default": true
+        },
+        "inputMapping": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Mapping"
+          }
+        },
+        "outputMapping": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Mapping"
+          }
+        }
+      }
+    },
+    "Mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "target"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "Path or expression."
+        },
+        "target": {
+          "type": "string"
+        }
+      }
+    },
+    "LoopGuard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maxIterations"
+      ],
+      "properties": {
+        "maxIterations": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "onExceededStepId": {
+          "type": "string",
+          "description": "Step to route to when the step is re-entered more than maxIterations times."
+        }
+      }
+    },
+    "PaymentConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "feeIds"
+      ],
+      "properties": {
+        "feeIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "currency": {
+          "type": "string",
+          "default": "AED"
+        },
+        "gateway": {
+          "type": "string",
+          "description": "Payment connector key, e.g. card-gateway."
+        },
+        "methods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PaymentMethod"
+          }
+        },
+        "paymentWindow": {
+          "$ref": "#/definitions/Duration"
+        },
+        "successOutcomeId": {
+          "type": "string"
+        },
+        "failureOutcomeId": {
+          "type": "string"
+        }
+      }
+    },
+    "Fee": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "amount": {
+          "type": "number"
+        },
+        "amountExpression": {
+          "type": "string",
+          "description": "e.g. form.renewalPeriodYears * 1500"
+        },
+        "currency": {
+          "type": "string",
+          "default": "AED"
+        },
+        "vatPercent": {
+          "type": "number"
+        },
+        "when": {
+          "$ref": "#/definitions/Condition"
+        },
+        "glCode": {
+          "type": "string"
+        }
+      }
+    },
+    "AutomatedConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "actionIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fallbackStepId": {
+          "type": "string",
+          "description": "Manual step if the automation fails after retries."
+        }
+      }
+    },
+    "TimerConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "duration": {
+          "$ref": "#/definitions/Duration"
+        },
+        "until": {
+          "type": "string",
+          "description": "Expression yielding a date, e.g. case.license.expiryDate - P30D"
+        },
+        "calendarId": {
+          "type": "string"
+        }
+      }
+    },
+    "BoundaryTimer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "after"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "after": {
+          "$ref": "#/definitions/Duration"
+        },
+        "calendarId": {
+          "type": "string"
+        },
+        "interrupting": {
+          "type": "boolean",
+          "description": "true = leave the step; false = run actions and stay."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionInvocation"
+          }
+        },
+        "targetStepId": {
+          "type": "string"
+        }
+      }
+    },
+    "AssignmentStrategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/AssignmentType"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "teamId": {
+          "type": "string"
+        },
+        "roleId": {
+          "type": "string"
+        },
+        "queue": {
+          "type": "string"
+        },
+        "claimMode": {
+          "type": "string",
+          "enum": [
+            "direct",
+            "claim"
+          ],
+          "default": "direct"
+        },
+        "previousStepId": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string",
+          "description": "Path used when type=byFieldValue."
+        },
+        "valueMap": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "strategyId"
+            ],
+            "properties": {
+              "value": {
+                "description": "Omit for the default row."
+              },
+              "isDefault": {
+                "type": "boolean"
+              },
+              "strategyId": {
+                "type": "string",
+                "description": "Nested strategy applied for this value."
+              }
+            }
+          }
+        },
+        "expression": {
+          "type": "string"
+        },
+        "useOutOfOfficeDelegates": {
+          "type": "boolean",
+          "default": true
+        },
+        "allowReassign": {
+          "type": "boolean"
+        },
+        "fallbackStrategyId": {
+          "type": "string"
+        }
+      }
+    },
+    "ApprovalPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "mode"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/ApprovalMode"
+        },
+        "levels": {
+          "type": "array",
+          "description": "Ordered levels for sequential; one level for single.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "assignmentStrategyId"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/definitions/Identifier"
+              },
+              "name": {
+                "$ref": "#/definitions/LocalizedText"
+              },
+              "assignmentStrategyId": {
+                "type": "string"
+              },
+              "when": {
+                "$ref": "#/definitions/Condition",
+                "description": "Threshold: level only applies when true (e.g. fee > 3000)."
+              },
+              "slaPolicyId": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "committee": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "teamId": {
+              "type": "string"
+            },
+            "memberUserIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "quorumType": {
+              "type": "string",
+              "enum": [
+                "count",
+                "percent",
+                "all",
+                "majority"
+              ]
+            },
+            "quorumValue": {
+              "type": "number"
+            },
+            "rejectRule": {
+              "type": "string",
+              "enum": [
+                "anyReject",
+                "quorumReject",
+                "majorityReject"
+              ],
+              "default": "anyReject"
+            },
+            "chairUserId": {
+              "type": "string",
+              "description": "Casting vote on tie."
+            }
+          }
+        },
+        "allowDelegation": {
+          "type": "boolean"
+        },
+        "requireCommentOnReject": {
+          "type": "boolean",
+          "default": true
+        },
+        "approveOutcomeId": {
+          "type": "string"
+        },
+        "rejectOutcomeId": {
+          "type": "string"
+        },
+        "returnOutcomeId": {
+          "type": "string"
+        }
+      }
+    },
+    "SlaConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "calendars": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BusinessCalendar"
+          }
+        },
+        "policies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SlaPolicy"
+          }
+        },
+        "serviceSlaPolicyId": {
+          "type": "string",
+          "description": "End-to-end SLA for the whole case."
+        }
+      }
+    },
+    "BusinessCalendar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "timeZone",
+        "workingDays"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "timeZone": {
+          "type": "string",
+          "description": "IANA zone, e.g. Asia/Dubai."
+        },
+        "workingDays": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WorkingDay"
+          }
+        },
+        "workingHours": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "start",
+            "end"
+          ],
+          "properties": {
+            "start": {
+              "type": "string",
+              "pattern": "^\\d{2}:\\d{2}$"
+            },
+            "end": {
+              "type": "string",
+              "pattern": "^\\d{2}:\\d{2}$"
+            }
+          }
+        },
+        "holidays": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "date"
+            ],
+            "properties": {
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "SlaPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "target"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/Duration"
+        },
+        "calendarId": {
+          "type": "string"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "atPercent"
+            ],
+            "properties": {
+              "atPercent": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/ActionInvocation"
+                }
+              }
+            }
+          }
+        },
+        "onBreach": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ActionInvocation"
+          }
+        },
+        "pauseWhen": {
+          "$ref": "#/definitions/Condition"
+        },
+        "pauseOnStatuses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ActionInvocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actionId"
+      ],
+      "properties": {
+        "actionId": {
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/definitions/Condition"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "ServiceAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/ActionType"
+        },
+        "notify": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "channels": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/NotifyChannel"
+              }
+            },
+            "recipients": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "description": "applicant | assignee | role:<id> | team:<id> | user:<id> | manager"
+              }
+            },
+            "templateId": {
+              "type": "string"
+            },
+            "subject": {
+              "$ref": "#/definitions/LocalizedText"
+            },
+            "body": {
+              "$ref": "#/definitions/LocalizedText"
+            }
+          }
+        },
+        "updateField": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "target": {
+              "type": "string"
+            },
+            "valueExpression": {
+              "type": "string"
+            }
+          }
+        },
+        "createRecord": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "table": {
+              "type": "string"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Mapping"
+              }
+            },
+            "relateToCase": {
+              "type": "boolean"
+            }
+          }
+        },
+        "generateDocument": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "templateId": {
+              "type": "string"
+            },
+            "format": {
+              "$ref": "#/definitions/DocumentFormat"
+            },
+            "attachTo": {
+              "type": "string"
+            }
+          }
+        },
+        "callApi": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "connectorKey": {
+              "type": "string"
+            },
+            "method": {
+              "$ref": "#/definitions/ApiMethod"
+            },
+            "path": {
+              "type": "string"
+            },
+            "requestMapping": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Mapping"
+              }
+            },
+            "responseMapping": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Mapping"
+              }
+            }
+          }
+        },
+        "runFlow": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "flowName": {
+              "type": "string"
+            },
+            "inputs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Mapping"
+              }
+            }
+          }
+        },
+        "customPlugin": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "typeName": {
+              "type": "string"
+            },
+            "config": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Free-form parameters for assign/escalate/startSubProcess."
+        },
+        "async": {
+          "type": "boolean"
+        },
+        "retry": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxAttempts": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "backoff": {
+              "$ref": "#/definitions/Duration"
+            }
+          }
+        }
+      }
+    },
+    "Form": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "sections"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "channel": {
+          "$ref": "#/definitions/Channel"
+        },
+        "table": {
+          "type": "string",
+          "description": "Default Dataverse table for bound fields."
+        },
+        "mode": {
+          "$ref": "#/definitions/FormMode"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FormSection"
+          }
+        },
+        "wizard": {
+          "type": "boolean",
+          "description": "Render sections as wizard pages on the portal."
+        }
+      }
+    },
+    "FormSection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "fields"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "label": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "default": 2
+        },
+        "visibleWhen": {
+          "$ref": "#/definitions/Condition"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Field"
+          }
+        }
+      }
+    },
+    "FieldType": {
+      "type": "string",
+      "enum": [
+        "text",
+        "multiline",
+        "number",
+        "decimal",
+        "currency",
+        "date",
+        "datetime",
+        "boolean",
+        "choice",
+        "multiChoice",
+        "lookup",
+        "file",
+        "email",
+        "phone",
+        "url",
+        "signature",
+        "address",
+        "repeater",
+        "readOnlyInfo"
+      ]
+    },
+    "Field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "type": {
+          "$ref": "#/definitions/FieldType"
+        },
+        "label": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "help": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "placeholder": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "binding": {
+          "$ref": "#/definitions/DataBinding"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "defaultValue": {},
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "label"
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "string",
+                  "integer"
+                ]
+              },
+              "label": {
+                "$ref": "#/definitions/LocalizedText"
+              }
+            }
+          }
+        },
+        "optionSetRef": {
+          "type": "string",
+          "description": "Use a Dataverse choice instead of inline options."
+        },
+        "lookup": {
+          "$ref": "#/definitions/LookupConfig"
+        },
+        "file": {
+          "$ref": "#/definitions/FileUploadConfig"
+        },
+        "repeater": {
+          "$ref": "#/definitions/RepeaterConfig"
+        },
+        "validation": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ValidationRule"
+          }
+        },
+        "visibleWhen": {
+          "$ref": "#/definitions/Condition"
+        },
+        "requiredWhen": {
+          "$ref": "#/definitions/Condition"
+        },
+        "readOnlyWhen": {
+          "$ref": "#/definitions/Condition"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        }
+      }
+    },
+    "ValidationRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "message"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "#/definitions/ValidationType"
+        },
+        "value": {},
+        "expression": {
+          "type": "string"
+        },
+        "message": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "runOn": {
+          "type": "string",
+          "enum": [
+            "client",
+            "server",
+            "both"
+          ],
+          "default": "both"
+        }
+      }
+    },
+    "DataBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "description": "bound = maps to an existing Dataverse column; owned = the designer creates and owns the column.",
+      "properties": {
+        "mode": {
+          "$ref": "#/definitions/DataBindingMode"
+        },
+        "table": {
+          "type": "string"
+        },
+        "column": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Related path, e.g. account.region (via lookup)."
+        },
+        "direction": {
+          "type": "string",
+          "enum": [
+            "read",
+            "write",
+            "readWrite"
+          ],
+          "default": "readWrite"
+        }
+      }
+    },
+    "OrgModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "businessUnits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BusinessUnit"
+          }
+        },
+        "teams": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Team"
+          }
+        },
+        "users": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/User"
+          }
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Role"
+          }
+        }
+      }
+    },
+    "BindingMode": {
+      "type": "string",
+      "enum": [
+        "bound",
+        "owned"
+      ],
+      "description": "bound = references an existing Dataverse object; owned = created and managed by the designer."
+    },
+    "BusinessUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "parentId": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/BindingMode"
+        },
+        "dataverseId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "Team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/TeamType"
+        },
+        "businessUnitId": {
+          "type": "string"
+        },
+        "hasQueue": {
+          "type": "boolean"
+        },
+        "memberUserIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "roleIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mode": {
+          "$ref": "#/definitions/BindingMode"
+        },
+        "dataverseId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "aadGroupId": {
+          "type": "string"
+        }
+      }
+    },
+    "User": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "businessUnitId": {
+          "type": "string"
+        },
+        "managerUserId": {
+          "type": "string"
+        },
+        "roleIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "dataverseId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "outOfOffice": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "string",
+              "format": "date"
+            },
+            "until": {
+              "type": "string",
+              "format": "date"
+            },
+            "delegateUserId": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "Role": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "name": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "internal",
+            "external"
+          ]
+        },
+        "mode": {
+          "$ref": "#/definitions/BindingMode"
+        },
+        "dataverseSecurityRoles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Back-office security role names."
+        },
+        "webRoles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Power Pages web role names."
+        },
+        "tablePermissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TablePermission"
+          }
+        }
+      }
+    },
+    "TablePermission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table",
+        "scope",
+        "privileges"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/definitions/PermissionScope"
+        },
+        "privileges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Privilege"
+          }
+        },
+        "parentPermission": {
+          "type": "string",
+          "description": "Parent table permission name when scope=parent."
+        },
+        "relationship": {
+          "type": "string",
+          "description": "Relationship name for contact/account/parent scopes."
+        }
+      }
+    },
+    "DataModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "publisherPrefix": {
+          "type": "string",
+          "pattern": "^[a-z]{2,8}$",
+          "description": "Dataverse publisher prefix for owned tables/columns."
+        },
+        "solutionName": {
+          "type": "string"
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DataTable"
+          }
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ChoiceSet"
+          }
+        }
+      }
+    },
+    "DataTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logicalName",
+        "displayName",
+        "mode"
+      ],
+      "properties": {
+        "logicalName": {
+          "type": "string"
+        },
+        "displayName": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "mode": {
+          "$ref": "#/definitions/BindingMode"
+        },
+        "isCaseTable": {
+          "type": "boolean"
+        },
+        "ownership": {
+          "type": "string",
+          "enum": [
+            "userOrTeam",
+            "organization"
+          ]
+        },
+        "primaryColumn": {
+          "type": "string"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DataColumn"
+          }
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "type",
+              "relatedTable"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "type": {
+                "$ref": "#/definitions/RelationshipType"
+              },
+              "relatedTable": {
+                "type": "string"
+              },
+              "lookupColumn": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "DataColumn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logicalName",
+        "type"
+      ],
+      "properties": {
+        "logicalName": {
+          "type": "string"
+        },
+        "displayName": {
+          "$ref": "#/definitions/LocalizedText"
+        },
+        "type": {
+          "$ref": "#/definitions/ColumnType"
+        },
+        "mode": {
+          "$ref": "#/definitions/BindingMode"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "maxLength": {
+          "type": "integer"
+        },
+        "precision": {
+          "type": "integer"
+        },
+        "choiceSetRef": {
+          "type": "string"
+        },
+        "lookupTable": {
+          "type": "string"
+        },
+        "autoNumberFormat": {
+          "type": "string"
+        }
+      }
+    },
+    "ChoiceSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "options"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/BindingMode"
+        },
+        "isGlobal": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "value",
+              "label"
+            ],
+            "properties": {
+              "value": {
+                "type": "integer"
+              },
+              "label": {
+                "$ref": "#/definitions/LocalizedText"
+              }
+            }
+          }
+        }
+      }
+    },
+    "DataBindingMode": {
+      "type": "string",
+      "enum": [
+        "bound",
+        "owned",
+        "unbound"
+      ],
+      "description": "bound = existing Dataverse column; owned = column created and managed by the designer; unbound = form-only value."
+    },
+    "NotifyChannel": {
+      "type": "string",
+      "enum": [
+        "email",
+        "sms",
+        "portal",
+        "teams",
+        "push"
+      ]
+    },
+    "DefinitionStatus": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "inReview",
+        "approved",
+        "published",
+        "retired"
+      ]
+    },
+    "InFlightPolicy": {
+      "type": "string",
+      "enum": [
+        "finishOnOriginal",
+        "migrateAtNextStep",
+        "migrateImmediately"
+      ],
+      "description": "What happens to running cases when this version is published."
+    },
+    "EndResult": {
+      "type": "string",
+      "enum": [
+        "success",
+        "rejected",
+        "cancelled",
+        "withdrawn",
+        "error"
+      ]
+    },
+    "PaymentMethod": {
+      "type": "string",
+      "enum": [
+        "card",
+        "bankTransfer",
+        "wallet",
+        "cash",
+        "exemption"
+      ]
+    },
+    "Audience": {
+      "type": "string",
+      "enum": [
+        "individual",
+        "business",
+        "government",
+        "internal"
+      ]
+    },
+    "Language": {
+      "type": "string",
+      "enum": [
+        "en",
+        "ar"
+      ]
+    },
+    "StatusCategory": {
+      "type": "string",
+      "enum": [
+        "open",
+        "pending",
+        "closedSuccess",
+        "closedFailure",
+        "cancelled"
+      ]
+    },
+    "DocumentFormat": {
+      "type": "string",
+      "enum": [
+        "pdf",
+        "docx"
+      ]
+    },
+    "ConditionOperator": {
+      "type": "string",
+      "enum": [
+        "eq",
+        "ne",
+        "gt",
+        "ge",
+        "lt",
+        "le",
+        "in",
+        "notIn",
+        "contains",
+        "startsWith",
+        "endsWith",
+        "isEmpty",
+        "isNotEmpty",
+        "between",
+        "matches"
+      ]
+    },
+    "ConditionOp": {
+      "type": "string",
+      "enum": [
+        "and",
+        "or",
+        "not",
+        "compare",
+        "expr",
+        "always"
+      ]
+    },
+    "ActionType": {
+      "type": "string",
+      "enum": [
+        "notify",
+        "updateField",
+        "generateDocument",
+        "callApi",
+        "createRecord",
+        "startSubProcess",
+        "assign",
+        "escalate",
+        "runFlow",
+        "customPlugin"
+      ]
+    },
+    "AssignmentType": {
+      "type": "string",
+      "enum": [
+        "specificUser",
+        "teamQueue",
+        "roundRobin",
+        "leastLoaded",
+        "byFieldValue",
+        "managerOfSubmitter",
+        "previousAssignee",
+        "submitter",
+        "approvalChain",
+        "system",
+        "expression"
+      ]
+    },
+    "ApprovalMode": {
+      "type": "string",
+      "enum": [
+        "single",
+        "sequential",
+        "parallel",
+        "committee"
+      ]
+    },
+    "JoinMode": {
+      "type": "string",
+      "enum": [
+        "all",
+        "any",
+        "quorum"
+      ]
+    },
+    "FormMode": {
+      "type": "string",
+      "enum": [
+        "create",
+        "edit",
+        "readOnly"
+      ]
+    },
+    "ValidationType": {
+      "type": "string",
+      "enum": [
+        "min",
+        "max",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "dateRange",
+        "expression",
+        "unique",
+        "remote"
+      ]
+    },
+    "ColumnType": {
+      "type": "string",
+      "enum": [
+        "string",
+        "memo",
+        "integer",
+        "decimal",
+        "money",
+        "boolean",
+        "date",
+        "datetime",
+        "choice",
+        "multiChoice",
+        "lookup",
+        "file",
+        "image",
+        "autoNumber"
+      ]
+    },
+    "TeamType": {
+      "type": "string",
+      "enum": [
+        "owner",
+        "access",
+        "aadGroup"
+      ]
+    },
+    "PermissionScope": {
+      "type": "string",
+      "enum": [
+        "global",
+        "contact",
+        "account",
+        "self",
+        "parent"
+      ]
+    },
+    "Privilege": {
+      "type": "string",
+      "enum": [
+        "read",
+        "write",
+        "create",
+        "delete",
+        "append",
+        "appendTo"
+      ]
+    },
+    "VariableType": {
+      "type": "string",
+      "enum": [
+        "string",
+        "number",
+        "boolean",
+        "date",
+        "datetime",
+        "money",
+        "lookup",
+        "json"
+      ]
+    },
+    "WorkingDay": {
+      "type": "string",
+      "enum": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat",
+        "sun"
+      ]
+    },
+    "OutcomeStyle": {
+      "type": "string",
+      "enum": [
+        "positive",
+        "negative",
+        "neutral"
+      ]
+    },
+    "ApiMethod": {
+      "type": "string",
+      "enum": [
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE"
+      ]
+    },
+    "RelationshipType": {
+      "type": "string",
+      "enum": [
+        "manyToOne",
+        "oneToMany",
+        "manyToMany"
+      ]
+    },
+    "DecisionMode": {
+      "type": "string",
+      "enum": [
+        "firstMatch",
+        "allMatches"
+      ]
+    },
+    "FileUploadConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxSizeMb": {
+          "type": "number"
+        },
+        "maxFiles": {
+          "type": "integer"
+        },
+        "documentType": {
+          "type": "string"
+        }
+      }
+    },
+    "LookupConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "table": {
+          "type": "string"
+        },
+        "displayColumn": {
+          "type": "string"
+        },
+        "filter": {
+          "$ref": "#/definitions/Condition"
+        }
+      }
+    },
+    "RepeaterConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "table": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Field"
+          }
+        },
+        "minItems": {
+          "type": "integer"
+        },
+        "maxItems": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}
