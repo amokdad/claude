@@ -155,7 +155,7 @@ namespace Vsd.Runtime.Tests
             // In Dataverse the instance's Create fires StartCasePlugin.
             Run(new StartCasePlugin(), instance, Sara, depth: 2);
             Assert.Equal("review", Instance(instance.Id).GetAttributeValue<string>(RuntimeSchema.Instance.CurrentSteps));
-            Assert.Equal("review", _org.All("vsd_licenserenewal").Single().GetAttributeValue<string>("vsd_currentstepid"));
+            Assert.Equal("review", _org.All("vsd_licenserenewal").Single(e => e.Id == license.Id).GetAttributeValue<string>("vsd_currentstepid"));
         }
 
         [Fact]
