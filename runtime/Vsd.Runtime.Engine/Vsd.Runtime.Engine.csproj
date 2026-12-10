@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Workflow engine core: no Dataverse dependency, BCL only, C# that also compiles for net462.
+    The plug-in assembly compiles these same sources (Dataverse sandbox wants a single assembly);
+    this project exists so the engine can be unit-tested on .NET 10.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>Vsd.Runtime.Engine</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>
