@@ -9,6 +9,7 @@ using Vsd.Compiler.Deployment;
 using Vsd.Dataverse;
 using Vsd.Domain.Definition;
 using Vsd.Infrastructure.Deployment.Dataverse;
+using Vsd.Compiler.Generators.Runtime;
 
 namespace Vsd.Tests.Deployment;
 
@@ -221,6 +222,21 @@ public class DataverseTargetTests
         var second = env.Sent.Skip(firstRun).ToList();
         Assert.DoesNotContain(second, r => r is CreateEntityRequest or CreateAttributeRequest or CreateOptionSetRequest
             or CreateOneToManyRequest or CreateManyToManyRequest or CreateRequest);
+    }
+
+    [Fact]
+    public void Compiled_column_lengths_reach_dataverse()
+    {
+        // Runtime specs hold maxLength as a CLR int; it used to fall back to the 2000 / 100 defaults.
+        var desired = Components();
+        var definition = desired.Single(c => c.Kind == "column" && c.Key == "vsd_serviceconfig.vsd_definition");
+        var memo = Assert.IsType<CreateAttributeRequest>(Assert.Single(DataverseMetadataMapper.Map(Create(definition), definition, "s")));
+        Assert.Equal(RuntimePlatform.MaxMemo, Assert.IsType<MemoAttributeMetadata>(memo.Attribute).MaxLength);
+
+        var version = desired.Single(c => c.Kind == "column" && c.Key == "vsd_serviceconfig.vsd_serviceversion");
+        var update = new PlannedChange(ChangeAction.Update, version.Target, version.Kind, version.Key, version.DisplayName, [new PropertyChange("maxLength", "100", "50")]);
+        var text = Assert.IsType<UpdateAttributeRequest>(Assert.Single(DataverseMetadataMapper.Map(update, version, "s")));
+        Assert.Equal(50, Assert.IsType<StringAttributeMetadata>(text.Attribute).MaxLength);
     }
 
     [Fact]

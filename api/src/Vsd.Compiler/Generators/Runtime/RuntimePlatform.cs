@@ -187,6 +187,7 @@ public static class RuntimePlatform
                 JsonValue v when v.TryGetValue<string>(out var s) => s,
                 JsonValue v when v.TryGetValue<bool>(out var b) => b,
                 JsonValue v when v.TryGetValue<long>(out var n) => n,
+                JsonValue v when v.TryGetValue<int>(out var i) => (long)i,
                 _ => value.ToJsonString(),
             };
         }

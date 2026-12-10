@@ -29,7 +29,12 @@ public static class DataverseMetadataMapper
 
     private static string? Str(JsonObject spec, string p) => spec[p] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
-    private static int? Int(JsonObject spec, string p) => spec[p] is JsonValue v && v.TryGetValue<long>(out var n) ? (int)n : null;
+    /// <summary>
+    /// A whole number however the spec holds it: compiled specs carry CLR ints (TryGetValue&lt;long&gt; fails on those),
+    /// specs read back from storage carry JSON elements.
+    /// </summary>
+    private static int? Int(JsonObject spec, string p) =>
+        spec[p] is JsonValue v && long.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? (int)n : null;
 
     private static bool Bool(JsonObject spec, string p) => spec[p] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
 
