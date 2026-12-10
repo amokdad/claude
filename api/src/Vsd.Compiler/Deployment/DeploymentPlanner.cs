@@ -90,13 +90,14 @@ public static class DeploymentPlanner
                 continue;
             }
 
-            if (baseline is null || ComponentJson.SameSpec(baseline, c.Spec))
+            var want = KeepWiderColumn(c, prev, baseline);
+            if (baseline is null || ComponentJson.SameSpec(baseline, want))
             {
                 changes.Add(new(ChangeAction.NoChange, c.Target, c.Kind, c.Key, c.DisplayName, []));
                 continue;
             }
 
-            var diff = Diff(baseline, c.Spec);
+            var diff = Diff(baseline, want);
             changes.Add(new(ChangeAction.Update, c.Target, c.Kind, c.Key, c.DisplayName, diff));
             if (c.Kind == "column" && diff.FirstOrDefault(d => d.Property is "type") is { } typeChange)
                 warnings.Add(new(PlanSeverity.Blocking, "columnTypeChange", c.Kind, c.Key, $"Column '{c.Key}' changes type from {typeChange.From} to {typeChange.To}. Dataverse cannot change a column's type; add a new column instead."));
@@ -136,6 +137,23 @@ public static class DeploymentPlanner
             warnings.Count(w => w.Severity == PlanSeverity.Blocking),
             drifted);
         return new DeploymentPlan(serviceKey, version, environment, now ?? DateTimeOffset.UtcNow, live.ReadableKinds.Count > 0, ordered, warnings, summary);
+    }
+
+    /// <summary>
+    /// A column that is already wider in the environment than the design asks for, without this designer having made
+    /// it wider (it was created elsewhere or by an older build), is kept as it is: shrinking it only rejects longer
+    /// values. A length the designer itself shrank since the last deploy still plans the change and warns.
+    /// </summary>
+    private static JsonObject KeepWiderColumn(DeploymentComponent c, DeploymentComponent? prev, JsonObject? baseline)
+    {
+        if (c.Kind != "column" || baseline?["maxLength"] is not JsonValue have || c.Spec["maxLength"] is not JsonValue want
+            || !have.TryGetValue<long>(out var live) || !want.TryGetValue<long>(out var asked) || live <= asked)
+            return c.Spec;
+        if (prev?.Spec["maxLength"] is JsonValue was && was.TryGetValue<long>(out var deployed) && deployed > asked)
+            return c.Spec;
+        var wider = (JsonObject)c.Spec.DeepClone();
+        wider["maxLength"] = live;
+        return wider;
     }
 
     /// <summary>Top-level property differences between two specs (nested values compared as canonical JSON).</summary>

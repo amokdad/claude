@@ -129,6 +129,13 @@ public static class DataverseMetadataMapper
         attribute.RequiredLevel = new AttributeRequiredLevelManagedProperty(
             Str(spec, "requiredLevel") == "ApplicationRequired" ? AttributeRequiredLevel.ApplicationRequired : AttributeRequiredLevel.None);
 
+        if (change.Action == ChangeAction.Update && change.Changes.All(d => d.Property != "maxLength"))
+        {
+            // Leave the live length alone unless the plan changes it (it may be wider than the design).
+            if (attribute is StringAttributeMetadata text) text.MaxLength = null;
+            if (attribute is MemoAttributeMetadata memo) memo.MaxLength = null;
+        }
+
         if (change.Action == ChangeAction.Update || Bool(spec, "isPrimaryName"))
             return [new UpdateAttributeRequest { EntityName = table, Attribute = attribute, MergeLabels = true }];
         return [new CreateAttributeRequest { EntityName = table, Attribute = attribute }];
