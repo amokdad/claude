@@ -41,7 +41,8 @@ public class ServiceRepository(VsdDbContext db) : IServiceRepository
         if (v is null)
         {
             v = new ServiceVersionRecord { Version = version, DefinitionJson = definitionJson, ServiceId = existing.Id };
-            existing.Versions.Add(v);
+            // Explicit Add: ids are client-generated, so attaching via the navigation would be treated as an update.
+            db.ServiceVersions.Add(v);
         }
         else
         {

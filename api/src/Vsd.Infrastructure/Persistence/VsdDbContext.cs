@@ -14,6 +14,7 @@ public class VsdDbContext(DbContextOptions<VsdDbContext> options) : DbContext(op
         {
             e.ToTable("Services");
             e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
             e.HasIndex(x => x.Key).IsUnique();
             e.Property(x => x.Key).HasMaxLength(100).IsRequired();
             e.Property(x => x.Code).HasMaxLength(50).IsRequired();
@@ -26,6 +27,7 @@ public class VsdDbContext(DbContextOptions<VsdDbContext> options) : DbContext(op
         {
             e.ToTable("ServiceVersions");
             e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
             e.HasIndex(x => new { x.ServiceId, x.Version }).IsUnique();
             e.Property(x => x.Version).HasMaxLength(20).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
