@@ -427,6 +427,16 @@ public class DataverseTargetTests
     }
 
     [Fact]
+    public void Step_page_urls_carry_the_whole_service_url()
+    {
+        DeploymentComponent Page(string service) => new("powerpages", "webPage", $"/{service}/submit/", "Submit request",
+            new System.Text.Json.Nodes.JsonObject { ["parent"] = $"/{service}/", ["partialUrl"] = "submit" });
+        // "contact-us" and "contact-request" both start with "contact": their pages must not collide.
+        Assert.Equal("contact-us", DataversePortalPublisher.ServiceUrl(Page("contact-us"), "contact-us-submit-form"));
+        Assert.Equal("contact-request", DataversePortalPublisher.ServiceUrl(Page("contact-request"), "contact-request-submit-form"));
+    }
+
+    [Fact]
     public async Task Dropped_publish_connection_still_publishes_the_portal()
     {
         var env = new FakeEnvironment
