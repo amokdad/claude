@@ -1,29 +1,323 @@
-import { useState } from 'react';
-import { Button, MessageBar, MessageBarBody } from '@fluentui/react-components';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Field,
+  makeStyles,
+  MessageBar,
+  MessageBarBody,
+  ProgressBar,
+  Select,
+  Text,
+  tokens,
+} from '@fluentui/react-components';
 import { useDefinition } from '@/state/DefinitionContext';
 import { PageHeader } from '@/shared/PageHeader';
+import type { Lang } from '@/shared/i18n';
 import { api } from '@/api/client';
+import { versionsApi, type VersionInfo } from '@/features/versions/versionsApi';
+import { deployApi, type DeployJob, type Environment, type PlanResponse } from './deployApi';
+import { TARGET_LABEL, canDeploy, describeChange, groupByTarget, kindCounts, visibleChanges } from './planView';
 
-/** Validate, compile and deploy to an environment. Owned by the Versions & Deploy workstream. */
+const useStyles = makeStyles({
+  stack: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalM, marginBlockStart: tokens.spacingVerticalL },
+  card: { padding: tokens.spacingHorizontalL, display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS },
+  row: { display: 'flex', gap: tokens.spacingHorizontalM, alignItems: 'end', flexWrap: 'wrap' },
+  sum: { display: 'flex', gap: tokens.spacingHorizontalXXL, flexWrap: 'wrap' },
+  num: { fontSize: tokens.fontSizeHero700, fontWeight: tokens.fontWeightSemibold, display: 'block' },
+  ok: { color: tokens.colorPaletteGreenForeground1 },
+  warn: { color: tokens.colorPaletteMarigoldForeground1 },
+  bad: { color: tokens.colorPaletteRedForeground1 },
+  muted: { color: tokens.colorNeutralForeground3 },
+  list: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, margin: 0, paddingInlineStart: tokens.spacingHorizontalM },
+  log: {
+    fontFamily: tokens.fontFamilyMonospace,
+    fontSize: tokens.fontSizeBase200,
+    backgroundColor: tokens.colorNeutralBackground3,
+    padding: tokens.spacingHorizontalM,
+    maxBlockSize: '320px',
+    overflowY: 'auto',
+    margin: 0,
+    listStyle: 'none',
+  },
+});
+
+const L = (lang: Lang, en: string, ar: string) => (lang === 'ar' ? ar : en);
+
+/** Validate, plan (diff against the environment, incl. drift), deploy with a live log, and export the solution. */
 export function DeployPage() {
+  const s = useStyles();
   const { definition, lang } = useDefinition();
-  const [result, setResult] = useState<string>();
+  const key = definition.metadata.id;
+  const [envs, setEnvs] = useState<Environment[]>([]);
+  const [versions, setVersions] = useState<VersionInfo[]>([]);
+  const [env, setEnv] = useState('dev');
+  const [version, setVersion] = useState(definition.versioning.version);
+  const [offline, setOffline] = useState(false);
+  const [validation, setValidation] = useState<string>();
+  const [plan, setPlan] = useState<PlanResponse>();
+  const [ack, setAck] = useState(false);
+  const [destructive, setDestructive] = useState(false);
+  const [job, setJob] = useState<DeployJob>();
+  const [history, setHistory] = useState<DeployJob[]>([]);
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState<'plan' | 'deploy'>();
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const loadHistory = useCallback(() => {
+    deployApi.jobs(key).then(setHistory).catch(() => undefined);
+  }, [key]);
+
+  useEffect(() => {
+    Promise.all([deployApi.environments(), versionsApi.list(key)])
+      .then(([e, v]) => {
+        setEnvs(e);
+        setVersions(v);
+        setOffline(false);
+      })
+      .catch(() => setOffline(true));
+    loadHistory();
+    return () => clearTimeout(timer.current);
+  }, [key, loadHistory]);
+
+  const envName = envs.find((e) => e.key === env)?.name ?? env;
+
   const validate = async () => {
     try {
       const r = await api.validate(definition);
-      setResult(r.valid ? `Valid · ${r.issues.length} warnings` : `${r.issues.length} issues`);
+      const errors = r.issues.filter((i) => i.severity === 'Error' || i.severity === 0).length;
+      setValidation(r.valid ? L(lang, `Valid · ${r.issues.length} notes`, `صالح · ${r.issues.length} ملاحظات`) : L(lang, `${errors} errors`, `${errors} أخطاء`));
     } catch (e) {
-      setResult(String(e));
+      setValidation(String(e));
     }
   };
+
+  const runPlan = async () => {
+    setBusy('plan');
+    setError(undefined);
+    setJob(undefined);
+    setAck(false);
+    try {
+      setPlan(await deployApi.plan(key, version, env));
+      loadHistory();
+    } catch (e) {
+      setPlan(undefined);
+      setError((e as Error).message);
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const poll = (id: string) => {
+    deployApi
+      .job(id)
+      .then((j) => {
+        setJob(j);
+        if (j.status === 'queued' || j.status === 'running') timer.current = setTimeout(() => poll(id), 700);
+        else {
+          setBusy(undefined);
+          loadHistory();
+        }
+      })
+      .catch((e) => {
+        setError((e as Error).message);
+        setBusy(undefined);
+      });
+  };
+
+  const deploy = async () => {
+    if (!plan) return;
+    setBusy('deploy');
+    setError(undefined);
+    try {
+      const started = await deployApi.deploy(key, version, { environment: env, acknowledgeWarnings: ack, allowDestructive: destructive, planJobId: plan.jobId });
+      setJob(started);
+      poll(started.id);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(undefined);
+    }
+  };
+
+  const p = plan?.plan;
+  const changes = p ? visibleChanges(p) : [];
+  const deployable = canDeploy(p, ack) && !busy;
+  const done = job && (job.status === 'succeeded' || job.status === 'failed');
+
   return (
     <>
-      <PageHeader title={lang === 'ar' ? 'النشر' : 'Deploy'} subtitle="Validate, compile and deploy to Dataverse + Power Pages" stub actions={<Button onClick={validate}>Validate</Button>} />
-      {result && (
+      <PageHeader
+        title={L(lang, 'Deploy', 'النشر')}
+        subtitle={L(lang, 'Compare the design with an environment, review the plan, then deploy.', 'قارن التصميم مع البيئة، راجع الخطة، ثم انشر.')}
+        actions={<Button onClick={validate}>{L(lang, 'Validate', 'تحقق')}</Button>}
+      />
+      {validation && (
         <MessageBar>
-          <MessageBarBody>{result}</MessageBarBody>
+          <MessageBarBody>{validation}</MessageBarBody>
         </MessageBar>
       )}
+      {offline && (
+        <MessageBar intent="warning">
+          <MessageBarBody>{L(lang, 'API not reachable: start the API to plan and deploy.', 'تعذر الوصول إلى الخادم: شغّل الخادم للتخطيط والنشر.')}</MessageBarBody>
+        </MessageBar>
+      )}
+      {error && (
+        <MessageBar intent="error">
+          <MessageBarBody>{error}</MessageBarBody>
+        </MessageBar>
+      )}
+
+      <div className={s.stack}>
+        <Card className={s.card}>
+          <div className={s.row}>
+            <Field label={L(lang, 'Version', 'الإصدار')}>
+              <Select value={version} onChange={(_, d) => { setVersion(d.value); setPlan(undefined); }}>
+                {(versions.length ? versions.map((v) => v.version) : [definition.versioning.version]).map((v) => (
+                  <option key={v} value={v}>
+                    v{v} {versions.find((x) => x.version === v)?.status ?? ''}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={L(lang, 'Environment', 'البيئة')}>
+              <Select value={env} onChange={(_, d) => { setEnv(d.value); setPlan(undefined); }}>
+                {(envs.length ? envs : [{ key: 'dev', name: 'Dev', kind: 'simulated', isProtected: false }]).map((e) => (
+                  <option key={e.key} value={e.key}>
+                    {e.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Button appearance="primary" onClick={runPlan} disabled={offline || !!busy}>
+              {L(lang, 'Run plan', 'تشغيل الخطة')}
+            </Button>
+            <Button as="a" href={deployApi.exportUrl(key, version, false)} disabled={offline}>
+              {L(lang, 'Export unmanaged', 'تصدير غير مُدار')}
+            </Button>
+            <Button as="a" href={deployApi.exportUrl(key, version, true)} disabled={offline}>
+              {L(lang, 'Export managed', 'تصدير مُدار')}
+            </Button>
+          </div>
+          {busy === 'plan' && <ProgressBar />}
+          {!p && busy !== 'plan' && (
+            <Text className={s.muted}>
+              {L(lang, `Run a plan to compare ${definition.metadata.name.en} v${version} with ${envName}. Nothing is changed until you deploy.`, `شغّل الخطة لمقارنة v${version} مع ${envName}. لا يتغير شيء حتى تنشر.`)}
+            </Text>
+          )}
+          {envs.find((e) => e.key === env)?.isProtected && (
+            <Text size={200} className={s.muted}>
+              {L(lang, 'This environment only accepts approved or published versions.', 'هذه البيئة تقبل الإصدارات المعتمدة أو المنشورة فقط.')}
+            </Text>
+          )}
+        </Card>
+
+        {p && (
+          <Card className={s.card} aria-label={L(lang, 'Plan', 'الخطة')}>
+            <div className={s.sum}>
+              <span><b className={`${s.num} ${s.ok}`}>{p.summary.create}</b>{L(lang, 'to create', 'للإنشاء')}</span>
+              <span><b className={`${s.num} ${s.warn}`}>{p.summary.update}</b>{L(lang, 'to change', 'للتعديل')}</span>
+              <span><b className={`${s.num} ${p.summary.delete ? s.bad : ''}`}>{p.summary.delete}</b>{L(lang, 'to delete', 'للحذف')}</span>
+              <span><b className={s.num}>{p.summary.unchanged}</b>{L(lang, 'unchanged', 'دون تغيير')}</span>
+              <span><b className={`${s.num} ${p.summary.warnings ? s.warn : ''}`}>{p.summary.warnings}</b>{L(lang, 'warnings', 'تحذيرات')}</span>
+              {p.summary.blocking > 0 && <span><b className={`${s.num} ${s.bad}`}>{p.summary.blocking}</b>{L(lang, 'blocking', 'مانعة')}</span>}
+            </div>
+            {p.summary.retained > 0 && (
+              <Text size={200} className={s.muted}>
+                {L(lang, `${p.summary.retained} runtime records of earlier versions are kept for in-flight cases.`, `يتم الاحتفاظ بـ ${p.summary.retained} من سجلات الإصدارات السابقة للطلبات الجارية.`)}
+              </Text>
+            )}
+            {!p.liveStateRead && (
+              <Text size={200} className={s.warn}>
+                {L(lang, 'The environment could not be read; the plan compares with the last deployment.', 'تعذرت قراءة البيئة؛ الخطة تقارن مع آخر نشر.')}
+              </Text>
+            )}
+
+            {groupByTarget(changes).map((g) => (
+              <details key={g.target}>
+                <summary>
+                  <Text weight="semibold">{TARGET_LABEL[g.target]?.[lang] ?? g.target}</Text>{' '}
+                  <Text size={200} className={s.muted}>
+                    {kindCounts(g.items)}
+                  </Text>
+                </summary>
+                <ul className={s.list}>
+                  {g.items.map((c) => (
+                    <li key={`${c.kind}:${c.key}`} dir="auto">
+                      {describeChange(c)}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ))}
+
+            {p.warnings.length > 0 && (
+              <MessageBar intent={p.summary.blocking ? 'error' : 'warning'} layout="multiline">
+                <MessageBarBody>
+                  <ul className={s.list}>
+                    {p.warnings.map((w, i) => (
+                      <li key={i}>
+                        <Badge appearance="tint" color={w.severity === 'Blocking' ? 'danger' : w.severity === 'Warning' ? 'warning' : 'informative'}>
+                          {w.severity}
+                        </Badge>{' '}
+                        {w.message}
+                      </li>
+                    ))}
+                  </ul>
+                </MessageBarBody>
+              </MessageBar>
+            )}
+
+            <div className={s.row}>
+              {p.requiresAcknowledgement && (
+                <Checkbox checked={ack} onChange={(_, d) => setAck(!!d.checked)} label={L(lang, 'I reviewed these warnings', 'راجعت هذه التحذيرات')} />
+              )}
+              {p.summary.delete > 0 && (
+                <Checkbox checked={destructive} onChange={(_, d) => setDestructive(!!d.checked)} label={L(lang, 'Allow deleting tables and columns (data loss)', 'السماح بحذف الجداول والأعمدة (فقدان بيانات)')} />
+              )}
+              <Button appearance="primary" disabled={!deployable || !p.summary.hasChanges || !!done} onClick={deploy}>
+                {L(lang, `Deploy to ${envName}`, `النشر إلى ${envName}`)}
+              </Button>
+              {!p.summary.hasChanges && <Text className={s.muted}>{L(lang, 'Nothing to deploy: the environment matches the design.', 'لا شيء للنشر: البيئة مطابقة للتصميم.')}</Text>}
+            </div>
+          </Card>
+        )}
+
+        {job && (
+          <Card className={s.card} aria-label={L(lang, 'Deployment log', 'سجل النشر')}>
+            <div className={s.row}>
+              <Text weight="semibold">{L(lang, 'Deployment', 'النشر')}</Text>
+              <Badge appearance="filled" color={job.status === 'succeeded' ? 'success' : job.status === 'failed' ? 'danger' : 'informative'}>
+                {job.status}
+              </Badge>
+            </div>
+            {!done && <ProgressBar />}
+            <ol className={s.log} dir="ltr">
+              {job.logs.map((l) => (
+                <li key={l.seq} className={l.level === 'error' ? s.bad : l.level === 'warning' ? s.warn : l.level === 'success' ? s.ok : undefined}>
+                  {new Date(l.at).toLocaleTimeString('en-GB')} {l.message}
+                </li>
+              ))}
+            </ol>
+          </Card>
+        )}
+
+        {history.length > 0 && (
+          <Card className={s.card}>
+            <Text weight="semibold">{L(lang, 'Recent runs', 'آخر العمليات')}</Text>
+            <ul className={s.list}>
+              {history.slice(0, 10).map((h) => (
+                <li key={h.id}>
+                  {new Date(h.createdAt).toLocaleString(lang === 'ar' ? 'ar-AE' : 'en-GB')} · {h.type} v{h.version} → {h.environment} · {h.status}
+                  {h.summary ? ` · +${h.summary.create} ~${h.summary.update} −${h.summary.delete}` : ''}
+                  {h.requestedBy ? ` · ${h.requestedBy}` : ''}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+      </div>
     </>
   );
 }

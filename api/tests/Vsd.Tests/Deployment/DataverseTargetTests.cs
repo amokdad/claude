@@ -1,0 +1,163 @@
+using Microsoft.Crm.Sdk.Messages;
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
+using Vsd.Compiler;
+using Vsd.Compiler.Components;
+using Vsd.Compiler.Deployment;
+using Vsd.Dataverse;
+using Vsd.Domain.Definition;
+using Vsd.Infrastructure.Deployment.Dataverse;
+
+namespace Vsd.Tests.Deployment;
+
+public class DataverseTargetTests
+{
+    private static readonly DeploymentEnvironmentInfo Env = new("dv", "Dataverse", "dataverse", null, false);
+
+    private static IReadOnlyList<DeploymentComponent> Components() =>
+        new ServiceCompiler(Vsd.Compiler.DependencyInjection.AllGenerators()).Compile(DefinitionJson.Parse(TestPaths.TradeLicenseRenewal)).Components!;
+
+    private static PlannedChange Create(DeploymentComponent c) => new(ChangeAction.Create, c.Target, c.Kind, c.Key, c.DisplayName, []);
+
+    private sealed class FakeExecutor : IDataverseRequestExecutor
+    {
+        public List<OrganizationRequest> Sent { get; } = [];
+        public Func<OrganizationRequest, OrganizationResponse>? Handler { get; init; }
+        public Task<OrganizationResponse> ExecuteAsync(OrganizationRequest request, CancellationToken ct)
+        {
+            Sent.Add(request);
+            return Task.FromResult(Handler?.Invoke(request) ?? new OrganizationResponse());
+        }
+    }
+
+    private sealed class FakeConnector(params string[] tables) : IDataverseConnector
+    {
+        public bool IsConfigured => true;
+        public Task<DataverseIdentity> WhoAmIAsync(CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<IReadOnlyList<DataverseTableInfo>> ListTablesAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<DataverseTableInfo>>(tables.Select(t => new DataverseTableInfo(t, t, true)).ToList());
+        public Task<CatalogMetadata> ReadMetadataAsync(MetadataImportOptions options, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task<OrgDirectory> ReadOrgAsync(CancellationToken ct = default) => throw new NotImplementedException();
+    }
+
+    [Fact]
+    public void Table_maps_to_create_entity_with_bilingual_labels_and_solution()
+    {
+        var table = Components().Single(c => c.Kind == "table" && c.Key == "vsd_licenserenewal");
+        var req = Assert.IsType<CreateEntityRequest>(Assert.Single(DataverseMetadataMapper.Map(Create(table), table, "TradeLicenseRenewal")));
+        Assert.Equal("vsd_licenserenewal", req.Entity.SchemaName);
+        Assert.Equal(OwnershipTypes.UserOwned, req.Entity.OwnershipType);
+        Assert.Contains(req.Entity.DisplayName.LocalizedLabels, l => l.LanguageCode == 1025 && l.Label == "تجديد الرخصة");
+        Assert.Equal("vsd_name", req.PrimaryAttribute.SchemaName);
+        Assert.True(req.HasNotes);
+        Assert.Equal("TradeLicenseRenewal", req["SolutionUniqueName"]);
+    }
+
+    [Fact]
+    public void Columns_map_by_type_and_primary_name_is_updated()
+    {
+        var cols = Components().Where(c => c.Kind == "column").ToDictionary(c => c.Key);
+        OrganizationRequest One(string key) => Assert.Single(DataverseMetadataMapper.Map(Create(cols[key]), cols[key], "s"));
+
+        var choice = Assert.IsType<CreateAttributeRequest>(One("vsd_licenserenewal.vsd_renewalperiod"));
+        var picklist = Assert.IsType<PicklistAttributeMetadata>(choice.Attribute);
+        Assert.True(picklist.OptionSet.IsGlobal);
+        Assert.Equal("vsd_renewalperiod", picklist.OptionSet.Name);
+
+        var date = Assert.IsType<CreateAttributeRequest>(One("vsd_inspection.vsd_visitdate"));
+        Assert.Equal(DateTimeFormat.DateOnly, Assert.IsType<DateTimeAttributeMetadata>(date.Attribute).Format);
+        Assert.Equal(AttributeRequiredLevel.ApplicationRequired, date.Attribute.RequiredLevel.Value);
+
+        Assert.IsType<FileAttributeMetadata>(Assert.IsType<CreateAttributeRequest>(One("vsd_licenserenewal.vsd_tenancycontract")).Attribute);
+
+        var primary = Assert.IsType<UpdateAttributeRequest>(One("vsd_licenserenewal.vsd_name"));
+        Assert.Equal("REN-{DATETIMEUTC:yyyy}-{SEQNUM:6}", Assert.IsType<StringAttributeMetadata>(primary.Attribute).AutoNumberFormat);
+
+        // Lookups are created by their relationship.
+        Assert.Empty(DataverseMetadataMapper.Map(Create(cols["vsd_licenserenewal.vsd_licenseid"]), cols["vsd_licenserenewal.vsd_licenseid"], "s"));
+    }
+
+    [Fact]
+    public void Relationships_create_lookup_and_choices_create_option_sets()
+    {
+        var all = Components();
+        var rel = all.Single(c => c.Kind == "relationship" && c.Key == "vsd_account_licenserenewal");
+        var req = Assert.IsType<CreateOneToManyRequest>(Assert.Single(DataverseMetadataMapper.Map(Create(rel), rel, "s")));
+        Assert.Equal("account", req.OneToManyRelationship.ReferencedEntity);
+        Assert.Equal("vsd_licenserenewal", req.OneToManyRelationship.ReferencingEntity);
+        Assert.Equal("vsd_accountid", req.Lookup.SchemaName);
+
+        var oneToMany = all.Single(c => c.Kind == "relationship" && c.Key == "vsd_licenserenewal_inspection");
+        var r2 = Assert.IsType<CreateOneToManyRequest>(Assert.Single(DataverseMetadataMapper.Map(Create(oneToMany), oneToMany, "s")));
+        Assert.Equal("vsd_licenserenewalid", r2.Lookup.SchemaName);
+
+        var choice = all.Single(c => c.Kind == "choice" && c.Key == "vsd_renewalperiod");
+        var set = Assert.IsType<CreateOptionSetRequest>(Assert.Single(DataverseMetadataMapper.Map(Create(choice), choice, "s")));
+        Assert.Equal(3, set.OptionSet is OptionSetMetadata o ? o.Options.Count : 0);
+    }
+
+    [Fact]
+    public async Task Apply_sends_requests_with_solution_and_publishes()
+    {
+        var exec = new FakeExecutor
+        {
+            Handler = r => r is RetrieveMultipleRequest
+                ? new RetrieveMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection([new Entity("publisher", Guid.NewGuid())]) } }
+                : new OrganizationResponse(),
+        };
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector(), _ => exec);
+        var desired = Components();
+        Assert.True(((IDeploymentTarget)target).CanApply("column"));
+        Assert.False(((IDeploymentTarget)target).CanApply("webPage"));
+
+        await target.BeginAsync(Env, desired, default);
+        var table = desired.Single(c => c.Kind == "table" && c.Key == "vsd_inspection");
+        await target.ApplyAsync(Env, Create(table), table, default);
+        var envVar = desired.Single(c => c.Kind == "environmentVariable" && c.Key.EndsWith("_activeversion"));
+        await target.ApplyAsync(Env, Create(envVar), envVar, default);
+        await target.CompleteAsync(Env, default);
+
+        Assert.Equal("TradeLicenseRenewal", Assert.Single(exec.Sent.OfType<CreateEntityRequest>())["SolutionUniqueName"]);
+        Assert.IsType<UpdateRequest>(exec.Sent.Last(r => r is not PublishAllXmlRequest)); // env var exists -> update
+        Assert.IsType<PublishAllXmlRequest>(exec.Sent.Last());
+    }
+
+    [Fact]
+    public async Task Live_state_reads_columns_as_partial_specs_for_drift()
+    {
+        var exec = new FakeExecutor
+        {
+            Handler = r => r switch
+            {
+                RetrieveEntityRequest e when e.LogicalName == "vsd_violation" => new RetrieveEntityResponse
+                {
+                    Results = { ["EntityMetadata"] = Entity("vsd_violation", new StringAttributeMetadata { LogicalName = "vsd_code", MaxLength = 400 }) },
+                },
+                RetrieveEntityRequest e => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = Entity(e.LogicalName) } },
+                RetrieveAllOptionSetsRequest => new RetrieveAllOptionSetsResponse { Results = { ["OptionSetMetadata"] = Array.Empty<OptionSetMetadataBase>() } },
+                _ => new OrganizationResponse(),
+            },
+        };
+        var desired = Components();
+        var target = new DataverseDeploymentTarget(_ => new FakeConnector("vsd_violation", "account"), _ => exec);
+        var live = await target.ReadStateAsync(Env, desired, default);
+
+        var code = live.Components["column:vsd_violation.vsd_code"];
+        Assert.True(code.Partial);
+        Assert.Equal(400, (int)code.Spec!["maxLength"]!);
+
+        // Deployed with length 50 last time; someone changed it to 400 in the environment.
+        var plan = DeploymentPlanner.Plan("svc", "1.2.0", "Dataverse", desired, desired, live);
+        Assert.Contains(plan.Warnings, w => w.Code == "drift" && w.Key == "vsd_violation.vsd_code" && w.Message.Contains("maxLength"));
+        Assert.Contains(plan.Changes, c => c.Action == ChangeAction.Update && c.Key == "vsd_violation.vsd_code");
+        Assert.Contains(plan.Changes, c => c.Action == ChangeAction.Create && c.Key == "vsd_licenserenewal"); // table missing
+    }
+
+    private static EntityMetadata Entity(string name, params AttributeMetadata[] attributes)
+    {
+        var e = new EntityMetadata { LogicalName = name };
+        typeof(EntityMetadata).GetProperty(nameof(EntityMetadata.Attributes))!.SetValue(e, attributes);
+        return e;
+    }
+}

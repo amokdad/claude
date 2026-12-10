@@ -46,8 +46,9 @@ public class ServiceRepository(VsdDbContext db) : IServiceRepository
         }
         else
         {
-            if (v.Status is VersionStatus.Published or VersionStatus.Retired)
-                throw new InvalidOperationException($"Version {version} of '{service.Key}' is {v.Status} and cannot be changed. Create a new version.");
+            // Only drafts and versions in review are editable; approved, published and retired versions are frozen.
+            if (v.Status is not (VersionStatus.Draft or VersionStatus.InReview))
+                throw new InvalidOperationException($"Version {version} of '{service.Key}' is {v.Status} and cannot be changed. Create a new draft from it.");
             v.DefinitionJson = definitionJson;
             v.UpdatedAt = DateTimeOffset.UtcNow;
         }
@@ -56,5 +57,5 @@ public class ServiceRepository(VsdDbContext db) : IServiceRepository
         return v;
     }
 
-    private static Version ParseVersion(string s) => System.Version.TryParse(s, out var v) ? v : new Version(0, 0);
+    private static Version ParseVersion(string s) => System.Version.TryParse(s.Split('-', '+')[0], out var v) ? v : new Version(0, 0);
 }

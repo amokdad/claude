@@ -1,4 +1,5 @@
 using Vsd.Compiler;
+using Vsd.Compiler.Deployment;
 using Vsd.Compiler.Validation;
 
 namespace Vsd.Api.Endpoints;
@@ -18,14 +19,23 @@ public static class DefinitionEndpoints
             return Results.Ok(new { valid = issues.All(i => i.Severity != IssueSeverity.Error), issues });
         });
 
-        // ?targets=dataverse,powerpages (default: all)
-        g.MapPost("/compile", async (HttpRequest req, ServiceCompiler compiler, string? targets, CancellationToken ct) =>
+        // ?targets=dataverse,modeldriven,powerpages,alm,runtime (default: all)
+        // ?format=zip returns a solution package (add &managed=true for managed), so a pipeline can compile a
+        // definition file from source control without the designer database.
+        g.MapPost("/compile", async (HttpRequest req, ServiceCompiler compiler, string? targets, string? format, bool? managed, CancellationToken ct) =>
         {
             var (def, _, error) = await DefinitionBody.ReadAsync(req, ct);
             if (def is null) return Results.BadRequest(new { error });
             var list = targets?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             var result = compiler.Compile(def, list);
-            return result.Success ? Results.Ok(result) : Results.UnprocessableEntity(result);
+            if (!result.Success) return Results.UnprocessableEntity(result);
+            if (string.Equals(format, "zip", StringComparison.OrdinalIgnoreCase))
+            {
+                var isManaged = managed ?? false;
+                return Results.File(SolutionPackager.Package(def, result, isManaged), "application/zip",
+                    $"{def.Metadata.Id}_{def.Versioning.Version.Replace('.', '_')}_{(isManaged ? "managed" : "unmanaged")}.zip");
+            }
+            return Results.Ok(result);
         });
 
         g.MapGet("/targets", (ServiceCompiler compiler) => Results.Ok(compiler.Targets));

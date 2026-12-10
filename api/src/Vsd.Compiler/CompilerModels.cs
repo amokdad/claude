@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Vsd.Compiler.Components;
+
 namespace Vsd.Compiler;
 
 /// <summary>One generated file (solution component XML/JSON, Power Pages YAML, plugin config row, ...).</summary>
@@ -6,7 +9,14 @@ public sealed record GeneratedArtifact(string Target, string Path, string Conten
 public sealed record CompilationResult(
     bool Success,
     IReadOnlyList<DefinitionIssue> Issues,
-    IReadOnlyList<GeneratedArtifact> Artifacts);
+    IReadOnlyList<GeneratedArtifact> Artifacts,
+    [property: JsonIgnore] IReadOnlyList<DeploymentComponent>? Components = null)
+{
+    /// <summary>Component counts per target and kind, e.g. dataverse/table: 4.</summary>
+    public IReadOnlyDictionary<string, int> Summary =>
+        (Components ?? []).GroupBy(c => $"{c.Target}/{c.Kind}").OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count());
+}
 
 public enum IssueSeverity { Error, Warning, Info }
 
