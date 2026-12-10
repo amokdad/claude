@@ -146,18 +146,21 @@ public static class DeploymentPlanner
     /// </summary>
     private static JsonObject KeepWiderColumn(DeploymentComponent c, DeploymentComponent? prev, JsonObject? baseline)
     {
-        if (c.Kind != "column" || baseline?["maxLength"] is not JsonValue have || c.Spec["maxLength"] is not JsonValue want
-            || !have.TryGetValue<long>(out var live) || !want.TryGetValue<long>(out var asked) || live <= asked)
+        if (c.Kind != "column" || Number(baseline?["maxLength"]) is not { } live || Number(c.Spec["maxLength"]) is not { } asked || live <= asked)
             return c.Spec;
         // Runtime platform tables are shared by every service and may have been created wider by an older build:
         // never shrink them. For a service's own columns a length the designer shrank since the last deploy still applies.
         var platform = Generators.Runtime.RuntimePlatform.IsPlatformTable((string?)c.Spec["table"] ?? c.Key.Split('.')[0]);
-        if (!platform && prev?.Spec["maxLength"] is JsonValue was && was.TryGetValue<long>(out var deployed) && deployed > asked)
+        if (!platform && Number(prev?.Spec["maxLength"]) is { } deployed && deployed > asked)
             return c.Spec;
         var wider = (JsonObject)c.Spec.DeepClone();
         wider["maxLength"] = live;
         return wider;
     }
+
+    /// <summary>A JSON number however it is held (an int set in code, or a parsed element).</summary>
+    private static long? Number(JsonNode? node) =>
+        node is JsonValue v && long.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
 
     /// <summary>Top-level property differences between two specs (nested values compared as canonical JSON).</summary>
     public static IReadOnlyList<PropertyChange> Diff(JsonObject? from, JsonObject? to)
