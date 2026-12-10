@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { Badge, Button, makeStyles, mergeClasses, Text, tokens, ToggleButton } from '@fluentui/react-components';
+import { Badge, Button, makeStyles, MessageBar, MessageBarBody, mergeClasses, Text, tokens, ToggleButton } from '@fluentui/react-components';
 import { ArrowLeftRegular, ArrowRightRegular, LocalLanguageRegular, SettingsRegular } from '@fluentui/react-icons';
 import { TABS } from './tabs';
+import { ServiceBar } from './ServiceBar';
 import { useDefinition } from '@/state/DefinitionContext';
 import { t } from '@/shared/i18n';
 
@@ -47,6 +49,7 @@ export function AppShell() {
   const { definition, lang, setLang, dirty, source } = useDefinition();
   const location = useLocation();
   const navigate = useNavigate();
+  const [error, setError] = useState<string>();
   const current = TABS.findIndex((tab) => location.pathname.startsWith(`/${tab.id}`));
   const next = current >= 0 && current < TABS.length - 1 ? TABS[current + 1] : undefined;
   const NextIcon = lang === 'ar' ? ArrowLeftRegular : ArrowRightRegular;
@@ -65,6 +68,7 @@ export function AppShell() {
         </Badge>
         {dirty && <Badge color="warning">unsaved</Badge>}
         <span className={s.spacer} />
+        <ServiceBar onError={setError} />
         <Text size={200}>{source === 'api' ? 'API' : 'offline sample'}</Text>
         <Button
           appearance={location.pathname.startsWith('/settings') ? 'primary' : 'subtle'}
@@ -95,6 +99,11 @@ export function AppShell() {
       </nav>
 
       <main className={s.main}>
+        {error && (
+          <MessageBar intent="error">
+            <MessageBarBody>{error}</MessageBarBody>
+          </MessageBar>
+        )}
         <Outlet />
         {next && (
           <div className={s.footer}>
