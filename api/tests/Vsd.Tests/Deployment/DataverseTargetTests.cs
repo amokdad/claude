@@ -190,7 +190,7 @@ public class DataverseTargetTests
         private RetrieveMultipleResponse Query(QueryExpression q)
         {
             var hits = _rows.Where(r => r.LogicalName == q.EntityName && q.Criteria.Conditions.All(c =>
-                c.Operator != ConditionOperator.Equal || Equals(r.GetAttributeValue<object>(c.AttributeName)?.ToString(), c.Values.FirstOrDefault()?.ToString())));
+                c.Operator != Microsoft.Xrm.Sdk.Query.ConditionOperator.Equal || Equals(r.GetAttributeValue<object>(c.AttributeName)?.ToString(), c.Values.FirstOrDefault()?.ToString())));
             return new RetrieveMultipleResponse { Results = { ["EntityCollection"] = new EntityCollection(hits.ToList()) } };
         }
     }
