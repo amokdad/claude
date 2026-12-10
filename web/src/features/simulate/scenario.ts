@@ -161,7 +161,7 @@ export function deriveSampleFields(def: ServiceDefinition): SampleField[] {
     const suggestions = lits.map((v) => ({ value: v as string | number | boolean, label: { en: String(v), ar: String(v) } }));
     let label = humanize(path);
     let kind: SampleField['kind'] = 'text';
-    let options = suggestions;
+    let options: SampleField['options'] = suggestions;
     let defaultValue: unknown = undefined;
 
     const formField = parts[0] === 'form' ? findField(def, parts[1]) : undefined;
