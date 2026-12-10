@@ -96,6 +96,10 @@ export interface Notify {
     templateId?: string;
 }
 
+/**
+ * Label of the new option when mode = owned. Rows with the same table, column and label
+ * share one option.
+ */
 export interface LocalizedText {
     ar?: string;
     en:  string;
@@ -244,7 +248,12 @@ export interface DataModel {
      */
     publisherPrefix?: string;
     solutionName?:    string;
-    tables?:          DataTable[];
+    /**
+     * Maps journey statuses (journey.statusModel) onto status/choice columns of tables, e.g.
+     * the existing statuscode of a bound table.
+     */
+    statusMappings?: StatusMapping[];
+    tables?:         DataTable[];
 }
 
 export interface ChoiceSet {
@@ -263,6 +272,29 @@ export type BindingMode = "bound" | "owned";
 export interface ChoiceOption {
     label: LocalizedText;
     value: number;
+}
+
+/**
+ * bound = reuse an existing option value of the column; owned = add a new option (additive,
+ * never alters existing options).
+ */
+export interface StatusMapping {
+    column?: string;
+    /**
+     * Label of the new option when mode = owned. Rows with the same table, column and label
+     * share one option.
+     */
+    label?: LocalizedText;
+    mode:   BindingMode;
+    /**
+     * journey.statusModel id.
+     */
+    statusId: string;
+    table:    string;
+    /**
+     * Option value. Required for bound; optional for owned (assigned on deploy when empty).
+     */
+    value?: number;
 }
 
 export interface DataTable {
