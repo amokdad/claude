@@ -196,11 +196,11 @@ public class DataverseTargetTests
                 CreateManyToManyRequest m => Add("relationship:" + m.ManyToManyRelationship.SchemaName),
                 // Column reads of a table this fake didn't create (bound tables such as account) find it with no custom columns.
                 RetrieveEntityRequest { EntityFilters: var f } e when f.HasFlag(EntityFilters.Attributes) && !_metadata.Contains("table:" + e.LogicalName)
-                    => new OrganizationResponse { Results = { ["EntityMetadata"] = Table(e.LogicalName) } },
-                RetrieveEntityRequest e => Get("table:" + e.LogicalName, "EntityMetadata", Table(e.LogicalName)),
-                RetrieveAttributeRequest a => Get($"column:{a.EntityLogicalName}.{a.LogicalName}", "AttributeMetadata", new StringAttributeMetadata()),
-                RetrieveOptionSetRequest o => Get("choice:" + o.Name, "OptionSetMetadata", new OptionSetMetadata()),
-                RetrieveRelationshipRequest r => Get("relationship:" + r.Name, "RelationshipMetadata", new OneToManyRelationshipMetadata()),
+                    => new RetrieveEntityResponse { Results = { ["EntityMetadata"] = Table(e.LogicalName) } },
+                RetrieveEntityRequest e => Get(new RetrieveEntityResponse(), "table:" + e.LogicalName, "EntityMetadata", Table(e.LogicalName)),
+                RetrieveAttributeRequest a => Get(new RetrieveAttributeResponse(), $"column:{a.EntityLogicalName}.{a.LogicalName}", "AttributeMetadata", new StringAttributeMetadata()),
+                RetrieveOptionSetRequest o => Get(new RetrieveOptionSetResponse(), "choice:" + o.Name, "OptionSetMetadata", new OptionSetMetadata()),
+                RetrieveRelationshipRequest r => Get(new RetrieveRelationshipResponse(), "relationship:" + r.Name, "RelationshipMetadata", new OneToManyRelationshipMetadata()),
                 CreateRequest c => AddRow(c.Target),
                 UpdateRequest u => Check(u.Target, new OrganizationResponse()),
                 RetrieveMultipleRequest q => Query((QueryExpression)q.Query),
@@ -253,8 +253,12 @@ public class DataverseTargetTests
             return metadata;
         }
 
-        private OrganizationResponse Get(string key, string result, object metadata) =>
-            _metadata.Contains(key) ? new OrganizationResponse { Results = { [result] = metadata } } : throw new InvalidOperationException($"{key} not found");
+        private OrganizationResponse Get(OrganizationResponse response, string key, string result, object metadata)
+        {
+            if (!_metadata.Contains(key)) throw new InvalidOperationException($"{key} not found");
+            response.Results[result] = metadata;
+            return response;
+        }
 
         private OrganizationResponse AddRow(Entity row)
         {
