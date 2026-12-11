@@ -155,6 +155,14 @@ public sealed class DeploymentService(
                 $"{env.Name} only accepts approved or published versions; {record.Version} is {record.Status}.")).ToList();
             result = plan with { Warnings = warnings, Summary = plan.Summary with { Blocking = plan.Summary.Blocking + 1 } };
         }
+        if (env.Kind == EnvironmentKinds.Simulated)
+        {
+            // A simulated environment never touches Dataverse. Say so in every plan and make the deploy require an explicit
+            // acknowledgement, so a "successful" simulated deploy is never mistaken for a real one.
+            var warnings = result.Warnings.Prepend(new PlanWarning(PlanSeverity.Warning, "simulatedEnvironment", "environment", env.Key,
+                $"{env.Name} is a simulation: nothing is sent to Dataverse or Power Pages. Connect a Dataverse environment in Settings to deploy for real.")).ToList();
+            result = result with { Warnings = warnings, Summary = result.Summary with { Warnings = result.Summary.Warnings + 1 } };
+        }
         if (record.Status == VersionStatus.Retired)
         {
             var warnings = result.Warnings.Append(new PlanWarning(PlanSeverity.Blocking, "versionRetired", "version", record.Version,
@@ -251,6 +259,8 @@ public sealed class DeploymentService(
             var desired = result.Components ?? [];
             var solution = desired.FirstOrDefault(c => c.Kind == "solution")?.Key ?? job.ServiceKey;
             await Log($"Compiled {def.Metadata.Name.En} {job.Version}: {desired.Count} components ({string.Join(", ", desired.GroupBy(c => c.Target).Select(g => $"{g.Key} {g.Count()}"))})");
+            if (env.Kind == EnvironmentKinds.Simulated)
+                await Log($"SIMULATION: {env.Name} is not a real environment. Nothing below is sent to Dataverse or Power Pages.", "warning");
             await Log($"Packaging solution {solution} {job.Version} (unmanaged) for {env.Name}");
 
             var plan = JsonSerializer.Deserialize<DeploymentPlan>(job.PlanJson!, PlanJson)!;

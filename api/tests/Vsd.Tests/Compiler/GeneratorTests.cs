@@ -144,7 +144,18 @@ public class GeneratorTests
 
         Assert.Contains(r.Components!, c => c.Kind == "webRole" && c.Key == "License applicant");
         Assert.Contains(r.Components!, c => c.Kind == "webPage" && c.Key == "/trade-license-renewal/my-requests/");
-        Assert.Contains(r.Components!, c => c.Kind == "list" && c.Key == "trade-license-renewal-my-requests");
+        var mine = One(r, "webPage", "/trade-license-renewal/my-requests/");
+        Assert.Equal("MyRequests", (string?)mine.Spec["template"]);
+        Assert.Equal("vsd_applicantid", (string?)mine.Spec["dashboard"]!["applicantColumn"]);
+        var details = One(r, "webPage", "/trade-license-renewal/request/");
+        Assert.Equal("RequestDetails", (string?)details.Spec["template"]);
+        Assert.Contains(details.Spec["fields"]!.AsArray(), f => (string?)f!["column"] == "vsd_renewalperiod");
+        // The "info" step (back with the applicant) opens the request from ?id= and carries the hidden action field.
+        var info = One(r, "basicForm", "trade-license-renewal-additional-info");
+        Assert.Equal("id", (string?)info.Spec["recordSource"]!["parameter"]);
+        Assert.Equal("vsd_applicantaction", (string?)info.Spec["hiddenAction"]);
+        Assert.Equal("vsd_applicantid", (string?)form.Spec["associatePortalUser"]);
+        Assert.True((bool?)One(r, "webPage", "/trade-license-renewal/info/").Spec["returnsToRequest"]);
         Assert.Equal("true", (string?)One(r, "siteSetting", "Webapi/vsd_licenserenewal/enabled").Spec["value"]);
 
         var title = One(r, "contentSnippet", "tradeLicenseRenewal/title");
@@ -208,5 +219,41 @@ public class GeneratorTests
             Assert.Contains($"<Managed>{(managed ? 1 : 0)}</Managed>", xml);
             Assert.Contains("<Version>1.2.0.0</Version>", xml);
         }
+    }
+
+    [Fact]
+    public void Portal_service_without_permissions_gets_applicant_access_and_the_applicant_columns()
+    {
+        var def = DefinitionJson.Parse(TestPaths.TradeLicenseRenewal);
+        foreach (var role in def.Org.Roles) { role.WebRoles = null; role.TablePermissions = null; }
+        var r = new ServiceCompiler(Vsd.Compiler.DependencyInjection.AllGenerators()).Compile(def);
+
+        var mine = One(r, "tablePermission", "tradeLicenseRenewal - my requests");
+        Assert.Equal("Contact", (string?)mine.Spec["scope"]);
+        Assert.Equal("vsd_licenserenewal_applicant", (string?)mine.Spec["relationship"]);
+        var notes = One(r, "tablePermission", "tradeLicenseRenewal - request notes");
+        Assert.Equal("annotation", (string?)notes.Spec["table"]);
+        Assert.Equal("tradeLicenseRenewal - my requests", (string?)notes.Spec["parentPermission"]);
+        One(r, "tablePermission", "tradeLicenseRenewal - submit");
+
+        var lookup = One(r, "column", "vsd_licenserenewal.vsd_applicantid");
+        Assert.Equal("Lookup", (string?)lookup.Spec["type"]);
+        Assert.Equal("contact", (string?)One(r, "relationship", "vsd_licenserenewal_applicant").Spec["referencedTable"]);
+        One(r, "column", "vsd_licenserenewal.vsd_applicantaction");
+    }
+
+    [Fact]
+    public void Back_office_app_has_the_work_item_inbox()
+    {
+        var r = CompileSample();
+        Assert.Equal("vsd_/workitem/actions.html", (string?)One(r, "webResource", "vsd_/workitem/actions.html").Spec["name"]);
+        var form = One(r, "form", "vsd_workitem.inbox");
+        Assert.Equal("vsd_/workitem/actions.html", (string?)form.Spec["tabs"]![0]!["webResource"]!["name"]);
+        Assert.Contains("eq-userid", (string?)One(r, "view", "vsd_workitem.my-work").Spec["fetchXml"]);
+        Assert.Contains("eq-userteams", (string?)One(r, "view", "vsd_workitem.team-work").Spec["fetchXml"]);
+        Assert.Contains("vsd_claimrequired", (string?)One(r, "view", "vsd_workitem.to-claim").Spec["fetchXml"]);
+        var app = r.Components!.Single(c => c.Kind == "appModule");
+        Assert.Contains("vsd_workitem", app.Spec["tables"]!.AsArray().Select(t => (string?)t));
+        Assert.Contains("form:vsd_workitem.inbox", app.DependsOn!);
     }
 }

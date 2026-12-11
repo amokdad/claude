@@ -55,9 +55,36 @@ describe('DeployPage', () => {
     expect(await screen.findByText(/column was changed in Dev/)).toBeInTheDocument();
     expect(screen.getByText(/~ column vsd_violation.vsd_code · maxLength/)).toBeInTheDocument();
 
-    const deploy = screen.getByRole('button', { name: /Deploy to Dev/ });
+    expect(screen.getByText(/No Dataverse environment is connected/)).toBeInTheDocument();
+    const deploy = screen.getByRole('button', { name: /Run simulated deploy on Dev/ });
     expect(deploy).toBeDisabled();
     fireEvent.click(screen.getByLabelText('I reviewed these warnings'));
     expect(deploy).toBeEnabled();
+  });
+
+  it('picks a connected Dataverse environment over the simulations', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const body = url.startsWith('/api/environments')
+          ? [
+              { key: 'dev', name: 'Dev (simulated)', kind: 'simulated', isProtected: false },
+              { key: 'dv-dev', name: 'Dataverse: Development', kind: 'dataverse', isProtected: false },
+            ]
+          : url.includes('/versions')
+            ? [{ version: '1.2.0', status: 'Draft', nextStatuses: [], liveIn: [], editable: true, isCurrent: false }]
+            : [];
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }),
+    );
+    render(
+      <DefinitionProvider initial={bundledSample}>
+        <FluentProvider theme={webLightTheme}>
+          <DeployPage />
+        </FluentProvider>
+      </DefinitionProvider>,
+    );
+    expect(await screen.findByText(/compare .* with Dataverse: Development/i)).toBeInTheDocument();
+    expect(screen.queryByText(/is a simulation/)).not.toBeInTheDocument();
   });
 });

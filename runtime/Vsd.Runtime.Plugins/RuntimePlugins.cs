@@ -118,10 +118,123 @@ namespace Vsd.Runtime.Plugins
 
             var decision = target.GetAttributeValue<string>(RuntimeSchema.WorkItem.Decision);
             var outcome = target.GetAttributeValue<string>(RuntimeSchema.WorkItem.Outcome);
+            Vsd.Runtime.Engine.State.CaseState after = null;
             if (!string.IsNullOrEmpty(decision) && (kind == "approval" || kind == "vote"))
-                ctx.Runtime.Decide(caseId, key, decision, comment, actor);
+                after = ctx.Runtime.Decide(caseId, key, decision, comment, actor);
             else if (!string.IsNullOrEmpty(outcome) && kind == "task")
-                ctx.Runtime.CompleteStep(caseId, row.GetAttributeValue<string>(RuntimeSchema.WorkItem.StepId), outcome, comment, actor);
+                after = ctx.Runtime.CompleteStep(caseId, row.GetAttributeValue<string>(RuntimeSchema.WorkItem.StepId), outcome, comment, actor);
+            if (after != null) PortalNotes.AfterStaffAction(ctx, caseId, model, after, comment);
+        }
+    }
+
+    /// <summary>
+    /// Staff comments the applicant should read. When a staff action hands the case back to the applicant (a portal step
+    /// is now active, e.g. "return for more information") its comment is added to the case as a note the portal shows.
+    /// Power Pages shows notes whose text starts with *WEB* on the request's timeline.
+    /// </summary>
+    public static class PortalNotes
+    {
+        public const string WebPrefix = "*WEB* ";
+
+        public static void AfterStaffAction(PluginContext ctx, string caseId, ServiceModel model, Vsd.Runtime.Engine.State.CaseState state, string comment)
+        {
+            if (string.IsNullOrWhiteSpace(comment)) return;
+            var waitingOnApplicant = state.CurrentStepIds.Any(id => model.HasStep(id) && model.Step(id).Channel == "portal");
+            if (!waitingOnApplicant) return;
+            var instance = ctx.Service.Retrieve(RuntimeSchema.Instance.Table, Guid.Parse(caseId),
+                new ColumnSet(RuntimeSchema.Instance.RegardingTable, RuntimeSchema.Instance.RegardingId));
+            var table = instance.GetAttributeValue<string>(RuntimeSchema.Instance.RegardingTable);
+            if (string.IsNullOrEmpty(table) || !Guid.TryParse(instance.GetAttributeValue<string>(RuntimeSchema.Instance.RegardingId), out var id)) return;
+            var note = new Entity("annotation");
+            note["objectid"] = new EntityReference(table, id);
+            note["subject"] = "Message from the team";
+            note["notetext"] = WebPrefix + comment.Trim();
+            try
+            {
+                ctx.Service.Create(note);
+            }
+            catch (Exception ex)
+            {
+                // a table without notes enabled: the comment stays on the work item and in the audit trail
+                ctx.Tracing.Trace("VSD could not add the portal note to {0} {1}: {2}", table, id, ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Update of a service's case table, filtering attribute {prefix}_applicantaction (PostOperation, synchronous; unsecure
+    /// configuration = service key). The portal writes the column when the applicant finishes their step (resubmits a
+    /// returned request, confirms they read the result...). Completes the case's active portal step with the outcome
+    /// given ("outcomeId", "stepId:outcomeId", optionally "|nonce"), or with the step's only outcome.
+    /// </summary>
+    public sealed class ApplicantActionPlugin : PluginBase
+    {
+        private readonly string _serviceId;
+
+        public ApplicantActionPlugin() : this(null, null) { }
+
+        public ApplicantActionPlugin(string unsecureConfiguration, string secureConfiguration)
+        {
+            _serviceId = string.IsNullOrWhiteSpace(unsecureConfiguration) ? null : unsecureConfiguration.Trim();
+        }
+
+        /// <summary>Step id (or null) and outcome id (or null) from the column value. (No tuples: net462 sandbox.)</summary>
+        public static void ParseAction(string value, out string stepId, out string outcomeId)
+        {
+            stepId = null;
+            outcomeId = null;
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var action = value.Split('|')[0].Trim();
+            var colon = action.IndexOf(':');
+            if (colon < 0)
+            {
+                outcomeId = action.Length == 0 ? null : action;
+                return;
+            }
+            var step = action.Substring(0, colon).Trim();
+            var outcome = action.Substring(colon + 1).Trim();
+            stepId = step.Length == 0 ? null : step;
+            outcomeId = outcome.Length == 0 ? null : outcome;
+        }
+
+        protected override void ExecuteCore(PluginContext ctx)
+        {
+            var target = ctx.Target;
+            if (target == null || target.Id == Guid.Empty) return;
+            var column = target.Attributes.Keys.FirstOrDefault(k => k.EndsWith("_applicantaction", StringComparison.Ordinal));
+            if (column == null) return;
+            ParseAction(target.GetAttributeValue<string>(column), out var stepId, out var outcomeId);
+            if (stepId == null && outcomeId == null) return;
+
+            var q = new QueryExpression(RuntimeSchema.Instance.Table) { ColumnSet = new ColumnSet(RuntimeSchema.Instance.ServiceId), TopCount = 5 };
+            q.Criteria.AddCondition(RuntimeSchema.Instance.RegardingId, ConditionOperator.Equal, target.Id.ToString());
+            q.Criteria.AddCondition(RuntimeSchema.Instance.IsClosed, ConditionOperator.Equal, false);
+            var instance = ctx.Service.RetrieveMultiple(q).Entities
+                .FirstOrDefault(e => _serviceId == null || e.GetAttributeValue<string>(RuntimeSchema.Instance.ServiceId) == _serviceId);
+            if (instance == null)
+            {
+                ctx.Tracing.Trace("VSD applicant action on {0} {1}: no open case.", target.LogicalName, target.Id);
+                return;
+            }
+            var caseId = instance.Id.ToString();
+            var state = ctx.Cases.Load(caseId) ?? throw new InvalidPluginExecutionException("Case has no runtime state.");
+            var model = ctx.Definitions.Load(state.ServiceId, state.Version);
+            var portalSteps = state.CurrentStepIds
+                .Where(id => model.HasStep(id) && model.Step(id).Channel == "portal" && model.Step(id).Type != "approval")
+                .Select(model.Step).ToList();
+            var step = stepId != null ? portalSteps.FirstOrDefault(s => s.Id == stepId) : portalSteps.FirstOrDefault();
+            if (step == null)
+                throw new InvalidPluginExecutionException("This request is not waiting for you right now. Refresh the page to see its current status.");
+            if (outcomeId == null || !step.OutcomeIds.Contains(outcomeId))
+            {
+                if (step.OutcomeIds.Count != 1)
+                    throw new InvalidPluginExecutionException("Choose one of: " + string.Join(", ", step.OutcomeIds) + ".");
+                outcomeId = step.OutcomeIds[0];
+            }
+            var contact = target.GetAttributeValue<EntityReference>(RuntimeSchema.CaseColumns.Applicant(model.Prefix));
+            var actor = contact != null ? "contact:" + contact.Id : ctx.ActingUser(model);
+            ctx.Runtime.CompleteStep(caseId, step.Id, outcomeId, null, actor);
+            ctx.Tracing.Trace("VSD applicant completed {0} with {1} on case {2}", step.Id, outcomeId, caseId);
         }
     }
 

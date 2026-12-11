@@ -43,6 +43,18 @@ internal sealed class ServiceIndex
     public string CaseStatusColumn => $"{Prefix}_casestatus";
     public string StatusChoiceName => $"{Prefix}_{Naming.Slug(Definition.Metadata.Id)}status";
 
+    /// <summary>Contact lookup on the case table: who applied on the portal ("My requests" filters on it).</summary>
+    public string ApplicantColumn => $"{Prefix}_applicantid";
+
+    /// <summary>Relationship contact -> case table behind <see cref="ApplicantColumn"/> (portal table permissions use it).</summary>
+    public string ApplicantRelationship => $"{CaseTableName}_applicant";
+
+    /// <summary>Written by the portal when the applicant finishes their step; the runtime completes it (ApplicantActionPlugin).</summary>
+    public string ApplicantActionColumn => $"{Prefix}_applicantaction";
+
+    /// <summary>True when applicants use the portal (any portal step).</summary>
+    public bool HasPortal => Steps.Any(s => s.Channel == Channel.Portal);
+
     /// <summary>Primary/request-number column of the case table.</summary>
     public string CaseNumberColumn =>
         CaseTable?.PrimaryColumn

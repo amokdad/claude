@@ -119,6 +119,30 @@ public sealed class DataverseGenerator : ComponentGenerator
         if (ctx.Has("choice", ix.StatusChoiceName))
             AddSystemColumn(ctx, caseTable, ix.CaseStatusColumn, "Case status", "حالة الطلب", new { type = "Picklist", optionSet = ix.StatusChoiceName, isGlobalOptionSet = true });
 
+        // Portal services: the applicant (contact) who submitted, and the column the portal writes when the applicant
+        // finishes a later step (resubmit after a return, confirm they read the result).
+        if (ix.HasPortal)
+        {
+            AddSystemColumn(ctx, caseTable, ix.ApplicantActionColumn, "Applicant action", "إجراء مقدم الطلب", new { type = "String", maxLength = 200 });
+            ctx.Add("relationship", ix.ApplicantRelationship, ix.ApplicantRelationship, new
+            {
+                schemaName = ix.ApplicantRelationship,
+                type = nameof(RelationshipType.ManyToOne),
+                referencedTable = "contact",
+                referencingTable = caseTable,
+                lookupColumn = ix.ApplicantColumn,
+                lookupDisplayName = new { en = "Applicant", ar = "مقدم الطلب" },
+                cascadeDelete = "RemoveLink",
+            }, ix.TableByName.ContainsKey(caseTable) ? [$"table:{caseTable}"] : []);
+            var lookup = ComponentJson.From(new { type = "Lookup", targets = new[] { "contact" } });
+            lookup["table"] = caseTable;
+            lookup["logicalName"] = ix.ApplicantColumn;
+            lookup["displayName"] = new JsonObject { ["en"] = "Applicant", ["ar"] = "مقدم الطلب" };
+            lookup["requiredLevel"] = "None";
+            lookup["system"] = true;
+            ctx.Add("column", $"{caseTable}.{ix.ApplicantColumn}", "Applicant", lookup, $"table:{caseTable}", $"relationship:{ix.ApplicantRelationship}");
+        }
+
         var hasAutoNumber = (ix.CaseTable?.Columns ?? []).Any(c => c.Type == ColumnType.AutoNumber);
         if (!hasAutoNumber)
         {
@@ -336,6 +360,8 @@ public sealed class DataverseGenerator : ComponentGenerator
             }
         }
 
+        var userGuids = (org?.Users ?? []).Where(u => u.Id is not null && u.DataverseId is not null)
+            .GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().DataverseId!.Value.ToString());
         foreach (var t in org?.Teams ?? [])
         {
             var roles = (t.RoleIds ?? []).Where(rolesById.ContainsKey).SelectMany(r => rolesById[r].DataverseSecurityRoles ?? []).Distinct().Order().ToList();
@@ -351,6 +377,7 @@ public sealed class DataverseGenerator : ComponentGenerator
                     businessUnit = t.BusinessUnitId,
                     aadGroupId = t.AadGroupId,
                     securityRoles = roles,
+                    members = (t.MemberUserIds ?? []).Where(userGuids.ContainsKey).Select(u => userGuids[u]).ToList(),
                 }, deps.ToArray());
 
             if (t.HasQueue == true)
