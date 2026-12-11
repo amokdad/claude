@@ -10,6 +10,7 @@ export const S = {
   fees: { en: 'Fees', ar: 'الرسوم' },
   templates: { en: 'Notification templates', ar: 'قوالب الإشعارات' },
   delegation: { en: 'Delegation', ar: 'التفويض' },
+  variables: { en: 'Variables', ar: 'المتغيرات' },
   steps: { en: 'Steps', ar: 'الخطوات' },
   noSla: { en: 'no SLA', ar: 'بدون' },
   issues: { en: 'issues', ar: 'ملاحظات' },

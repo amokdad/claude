@@ -12,10 +12,10 @@ import {
   useNodesState,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Badge, Button, makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Text, tokens } from '@fluentui/react-components';
-import { AddRegular, CursorClickRegular } from '@fluentui/react-icons';
+import { Badge, Button, makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, MessageBar, MessageBarActions, MessageBarBody, Text, tokens } from '@fluentui/react-components';
+import { AddRegular, ArrowLeftRegular, CursorClickRegular, FlowchartRegular, TagMultipleRegular } from '@fluentui/react-icons';
 import { EmptyState } from '@/shared/States';
-import type { StepType } from '@/generated/serviceDefinition';
+import type { ServiceDefinition, StepType } from '@/generated/serviceDefinition';
 import { useDefinition } from '@/state/DefinitionContext';
 import { PageHeader } from '@/shared/PageHeader';
 import { t } from '@/shared/i18n';
@@ -25,6 +25,9 @@ import { LaneNode } from './LaneNode';
 import { StepInspector } from './StepInspector';
 import { TransitionInspector } from './TransitionInspector';
 import { IssueList } from './IssueList';
+import { StatusPanel } from './StatusPanel';
+import { SubProcessPanel } from './SubProcessPanel';
+import { scopeTo, unscope } from './subprocesses';
 import { fieldCatalog } from './conditions';
 import { L } from './labels';
 import { addStep, connect, createStep, deleteSteps, deleteTransitions, LANE_HEIGHT, laneIndex, lanesOf, moveStep, reconnect, STEP_TYPES } from './model';
@@ -64,7 +67,14 @@ const useStyles = makeStyles({
   legend: { display: 'flex', gap: tokens.spacingHorizontalM, color: tokens.colorNeutralForeground3, flexWrap: 'wrap' },
 });
 
-type Selection = { kind: 'step' | 'transition'; id: string } | undefined;
+type Selection = { kind: 'step' | 'transition'; id: string } | { kind: 'statuses'; focus?: string } | { kind: 'subprocesses' } | undefined;
+
+/** Deep links: /journey?panel=statuses|subprocesses and /journey?scope=<subProcessId>. */
+function initialQuery(): { panel?: string; scope?: string } {
+  if (typeof window === 'undefined') return {};
+  const q = new URLSearchParams(window.location.search);
+  return { panel: q.get('panel') ?? undefined, scope: q.get('scope') ?? undefined };
+}
 
 const PALETTE: { type: StepType; en: string; ar: string }[] = [
   { type: 'task', en: 'Task', ar: 'مهمة' },
@@ -88,11 +98,35 @@ const PALETTE: { type: StepType; en: string; ar: string }[] = [
  */
 export function JourneyPage() {
   const s = useStyles();
-  const { definition: def, update, lang } = useDefinition();
+  const { definition: root, update: rootUpdate, lang } = useDefinition();
+  const [query] = useState(initialQuery);
+  // Which journey the canvas edits: the main one, or an embedded sub-process.
+  const [scopeId, setScopeId] = useState<string | undefined>(query.scope);
+  const scope = scopeId && root.subProcesses?.some((x) => x.id === scopeId) ? scopeId : undefined;
+  const scopeName = scope ? t(root.subProcesses!.find((x) => x.id === scope)!.name, lang) || scope : undefined;
+  const def = useMemo(() => scopeTo(root, scope), [root, scope]);
+  const update = useCallback(
+    (fn: (d: ServiceDefinition) => ServiceDefinition) => rootUpdate((d) => unscope(d, fn(scopeTo(d, scope)), scope)),
+    [rootUpdate, scope],
+  );
   const issues = useMemo(() => validateJourney(def), [def]);
   const catalog = useMemo(() => fieldCatalog(def), [def]);
   const flow = useMemo(() => toFlow(def, lang, issues), [def, lang, issues]);
-  const [selection, setSelection] = useState<Selection>(() => (def.journey.startStepId ? { kind: 'step', id: def.journey.startStepId } : undefined));
+  const [selection, setSelection] = useState<Selection>(() =>
+    query.panel === 'statuses'
+      ? { kind: 'statuses' }
+      : query.panel === 'subprocesses'
+        ? { kind: 'subprocesses' }
+        : def.journey.startStepId
+          ? { kind: 'step', id: def.journey.startStepId }
+          : undefined,
+  );
+  const openScope = (id: string | undefined, stepId?: string) => {
+    setScopeId(id);
+    const j = scopeTo(root, id).journey;
+    const target = stepId ?? j.startStepId;
+    setSelection(target ? { kind: 'step', id: target } : undefined);
+  };
 
   // React Flow needs local node/edge state for smooth dragging; the definition stays the source of truth.
   const [nodes, setNodes, onNodesChange] = useNodesState<JourneyNode>(flow.nodes);
@@ -134,6 +168,7 @@ export function JourneyPage() {
   const pick = (i: JourneyIssue) =>
     i.transitionId ? setSelection({ kind: 'transition', id: i.transitionId }) : i.stepId ? setSelection({ kind: 'step', id: i.stepId }) : undefined;
 
+  const statusCount = root.journey.statusModel?.length ?? 0;
   const selectedStep = selection?.kind === 'step' ? def.journey.steps.find((x) => x.id === selection.id) : undefined;
   const selectedTransition = selection?.kind === 'transition' ? def.journey.transitions.find((x) => x.id === selection.id) : undefined;
   const errors = issues.filter((i) => i.severity === 'error').length;
@@ -142,7 +177,7 @@ export function JourneyPage() {
   return (
     <>
       <PageHeader
-        title={L('Journey', 'الرحلة', lang)}
+        title={scopeName ? `${L('Sub-process', 'عملية فرعية', lang)}: ${scopeName}` : L('Journey', 'الرحلة', lang)}
         subtitle={`${def.journey.steps.length} ${L('steps', 'خطوات', lang)} · ${def.journey.transitions.length} ${L('transitions', 'انتقالات', lang)}`}
         actions={
           <>
@@ -152,6 +187,25 @@ export function JourneyPage() {
             <Badge color={warnings ? 'warning' : 'informative'} appearance="tint">
               {warnings} {L('warnings', 'تحذيرات', lang)}
             </Badge>
+            <Button
+              icon={<TagMultipleRegular />}
+              data-testid="open-statuses"
+              appearance={selection?.kind === 'statuses' ? 'primary' : 'secondary'}
+              onClick={() => setSelection(selection?.kind === 'statuses' ? undefined : { kind: 'statuses' })}
+            >
+              {L('Statuses', 'الحالات', lang)}
+              <Badge size="small" appearance="tint" color={statusCount ? 'brand' : 'warning'} style={{ marginInlineStart: tokens.spacingHorizontalXS }}>
+                {statusCount}
+              </Badge>
+            </Button>
+            <Button
+              icon={<FlowchartRegular />}
+              data-testid="open-subprocesses"
+              appearance={selection?.kind === 'subprocesses' ? 'primary' : 'secondary'}
+              onClick={() => setSelection(selection?.kind === 'subprocesses' ? undefined : { kind: 'subprocesses' })}
+            >
+              {L('Sub-processes', 'العمليات الفرعية', lang)}
+            </Button>
             <Menu>
               <MenuTrigger disableButtonEnhancement>
                 <Button appearance="primary" icon={<AddRegular />}>
@@ -173,6 +227,19 @@ export function JourneyPage() {
       />
       <div className={s.layout}>
         <div className={s.main}>
+          {scope && (
+            <MessageBar intent="info" data-testid="scope-bar">
+              <MessageBarBody>
+                {L('You are editing the flow of the sub-process', 'أنت تعدّل مسار العملية الفرعية', lang)} <strong>{scopeName}</strong>.{' '}
+                {L('Sub-process steps in the main journey run it.', 'تشغّلها خطوات العملية الفرعية في الرحلة الرئيسية.', lang)}
+              </MessageBarBody>
+              <MessageBarActions>
+                <Button size="small" icon={<ArrowLeftRegular />} onClick={() => openScope(undefined)}>
+                  {L('Back to main journey', 'العودة إلى الرحلة الرئيسية', lang)}
+                </Button>
+              </MessageBarActions>
+            </MessageBar>
+          )}
           <div className={s.canvas} data-testid="journey-canvas">
             <ReactFlow
               nodes={nodes}
@@ -215,7 +282,25 @@ export function JourneyPage() {
           </div>
         </div>
         <aside className={s.inspector} aria-label={L('Inspector', 'الخصائص', lang)}>
-          {selectedStep ? (
+          {selection?.kind === 'statuses' ? (
+            <StatusPanel
+              def={root}
+              update={rootUpdate}
+              lang={lang}
+              focusId={selection.focus}
+              onSelectStep={(id, sub) => openScope(sub, id)}
+              onClose={() => setSelection(undefined)}
+            />
+          ) : selection?.kind === 'subprocesses' ? (
+            <SubProcessPanel
+              def={root}
+              update={rootUpdate}
+              lang={lang}
+              onEdit={(id) => openScope(id)}
+              onSelectStep={(id, sub) => openScope(sub, id)}
+              onClose={() => setSelection(undefined)}
+            />
+          ) : selectedStep ? (
             <StepInspector
               key={selectedStep.id}
               def={def}
@@ -227,6 +312,8 @@ export function JourneyPage() {
               onSelectTransition={(id) => setSelection({ kind: 'transition', id })}
               onRenamed={(id) => setSelection({ kind: 'step', id })}
               onDeleted={() => setSelection(undefined)}
+              onManageStatuses={(focus) => setSelection({ kind: 'statuses', focus })}
+              onManageSubProcesses={(id) => (id ? openScope(id) : setSelection({ kind: 'subprocesses' }))}
             />
           ) : selectedTransition ? (
             <TransitionInspector

@@ -31,6 +31,37 @@ public class CompilerTests
     }
 
     [Fact]
+    public void Publish_checks_warn_about_missing_statuses_variables_choices_and_empty_subprocesses()
+    {
+        var clean = DefinitionValidator.Validate(Sample());
+        Assert.DoesNotContain(clean, i => i.Code is "noStatuses" or "unknownVariable" or "unknownChoice" or "emptySubProcess");
+
+        var def = Sample();
+        def.Journey.StatusModel = [];
+        foreach (var s in def.Journey.Steps) s.Status = null;
+        def.Variables.RemoveAll(v => v.Id == "region");
+        def.Data.Choices.Clear();
+        def.SubProcesses = [new SubProcess
+        {
+            Id = "inspection",
+            Name = new LocalizedText { En = "Inspection" },
+            Journey = new Journey
+            {
+                StartStepId = "start",
+                Steps = [new Step { Id = "start", Type = StepType.Start }, new Step { Id = "end", Type = StepType.End }],
+                Transitions = [new Transition { Id = "t", From = "start", To = "end" }],
+            },
+        }];
+
+        var issues = DefinitionValidator.Validate(def);
+
+        Assert.Contains(issues, i => i.Code == "noStatuses" && i.Severity == IssueSeverity.Warning);
+        Assert.Contains(issues, i => i.Code == "unknownVariable" && i.Message.Contains("var.region"));
+        Assert.Contains(issues, i => i.Code == "unknownChoice" && i.Message.Contains("vsd_renewalperiod"));
+        Assert.Contains(issues, i => i.Code == "emptySubProcess" && i.Path == "subProcesses[inspection]");
+    }
+
+    [Fact]
     public void Compiler_runs_all_generators()
     {
         var compiler = new ServiceCompiler([new DataverseGenerator(), new PowerPagesGenerator()]);

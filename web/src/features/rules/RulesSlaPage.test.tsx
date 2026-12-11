@@ -133,3 +133,17 @@ describe('Rules & SLA page', () => {
     expect(screen.getByRole('tab', { name: 'الصلاحيات' })).toBeInTheDocument();
   });
 });
+
+describe('Variables tab', () => {
+  it('lists, adds and renames variables', () => {
+    renderPage('/rules?view=variables');
+    expect(screen.getByRole('region', { name: 'Total fee' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add variable' })[0]);
+    expect(current.variables!.at(-1)!.id).toBe('newVariable');
+    const card = screen.getByRole('region', { name: 'New variable' });
+    const id = within(card).getByRole('textbox', { name: 'Id' });
+    fireEvent.change(id, { target: { value: 'riskScore' } });
+    fireEvent.blur(id);
+    expect(current.variables!.at(-1)!.id).toBe('riskScore');
+  });
+});
