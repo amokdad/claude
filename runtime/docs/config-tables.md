@@ -20,18 +20,24 @@ The `vsd` prefix is the publisher prefix (`data.publisherPrefix`, default `vsd`)
 | Table | Purpose | Key columns |
 |---|---|---|
 | `vsd_workflowinstance` | One per case; **pins the version** | `vsd_serviceid`, `vsd_version`, `vsd_regardingtable` + `vsd_regardingid` (the case record, e.g. `vsd_licenserenewal`), `vsd_submitterref`, `vsd_formdata` (memo JSON), `vsd_startoutcome`, `vsd_state` (memo JSON, engine state), `vsd_status`, `vsd_currentsteps`, `vsd_nexttimerdue` (datetime, indexed), `vsd_isclosed`, `vsd_result` |
-| `vsd_workitem` | Tasks, approval levels, committee votes | `vsd_workflowinstanceid` (lookup), `vsd_key`, `vsd_stepid`, `vsd_kind` (`task`/`approval`/`vote`), `vsd_state` (`open`/`completed`/`cancelled`), `ownerid`, `vsd_assigneeref`, `vsd_teamref`, `vsd_queue`, `vsd_claimrequired`, `vsd_escalated`, **user inputs:** `vsd_outcome`, `vsd_decision` (`approve`/`reject`/`return`), `vsd_comment`, `vsd_claim` |
+| `vsd_workitem` | Tasks, approval levels, committee votes | `vsd_workflowinstanceid` (lookup), `vsd_key`, `vsd_stepid`, `vsd_kind` (`task`/`approval`/`vote`), `vsd_state` (`open`/`completed`/`cancelled`), `ownerid`, `vsd_assigneeref`, `vsd_teamref`, `vsd_queue`, `vsd_claimrequired`, `vsd_escalated`, **user inputs:** `vsd_outcome`, `vsd_decision` (`approve`/`reject`/`return`), `vsd_comment`, `vsd_claim`; **for the inbox:** `vsd_actions` (JSON of the buttons to offer), `vsd_regardingtable` + `vsd_regardingid`, `vsd_casenumber`. Queue-enabled: queue work is added to the Dataverse queue named like the team until claimed |
 | `vsd_auditlog` | Append-only audit trail | `vsd_workflowinstanceid`, `vsd_event`, `vsd_stepid`, `vsd_userref`, `vsd_detail`, `vsd_version`, `vsd_at` |
 | `vsd_actionrequest` | Outbound work processed asynchronously | `vsd_workflowinstanceid`, `vsd_type` (`notify`/`document`/`integration`/`flow`/`subProcess`/`custom`), `vsd_actionid`, `vsd_stepid`, `vsd_payload` (JSON), `vsd_status` (`pending`/`succeeded`/`failed`), `vsd_response` (JSON), `vsd_maxattempts`, `vsd_backoff` |
 | `vsd_runtimecounter` | Round-robin pointers | `vsd_name`, `vsd_value` (int) |
 
 Records created by `createRecord` with `relateToCase` get the lookup `vsd_workflowinstanceid`.
 
+Portal services also get `{prefix}_applicantid` (contact lookup, set by the portal create form) and
+`{prefix}_applicantaction` on the case table. The portal writes `stepId:outcomeId|nonce` to the latter when the applicant
+finishes a later portal step; `ApplicantActionPlugin` completes that step. A staff comment that hands the case back to
+the applicant is added to the case as a note starting with `*WEB*`, which the portal request page shows.
+
 ## Plug-in registration
 
 | Class | Message / table | Stage | Filtering attributes |
 |---|---|---|---|
 | `CaseCreatedPlugin` | Create of each service's case table (unsecure configuration = service key) | PostOperation, sync | |
+| `ApplicantActionPlugin` | Update of each service's case table (unsecure configuration = service key) | PostOperation, sync | `{prefix}_applicantaction` |
 | `StartCasePlugin` | Create `vsd_workflowinstance` | PostOperation, sync | |
 | `WorkItemPlugin` | Update `vsd_workitem` | PostOperation, sync | `vsd_outcome`, `vsd_decision`, `vsd_claim` |
 | `ActionRequestCallbackPlugin` | Update `vsd_actionrequest` | PostOperation, sync | `vsd_status` |

@@ -14,6 +14,9 @@ public sealed class ModelDrivenAppGenerator : ComponentGenerator
 {
     public override string Target => "modeldriven";
 
+    /// <summary>The inbox action panel on the work item form (content: see the publisher's WorkItemInbox).</summary>
+    public const string InboxWebResource = "vsd_/workitem/actions.html";
+
     private static readonly StepType[] BpfStepTypes = [StepType.Start, StepType.Task, StepType.Approval, StepType.Payment];
 
     protected override void Build(GeneratorContext ctx)
@@ -129,6 +132,58 @@ public sealed class ModelDrivenAppGenerator : ComponentGenerator
                 "<condition attribute=\"statecode\" operator=\"eq\" value=\"0\" />", isDefault: true);
         }
 
+        // Staff inbox: the workflow engine's work items (vsd_workitem, shared by every service). Views for my work, my
+        // teams' work, work waiting in a queue to be claimed, and everything open; a form whose action panel (an HTML
+        // web resource) claims, approves, rejects, returns or completes the item with a comment.
+        var wi = Runtime.RuntimePlatform.WorkItemTable;
+        var wiColumns = new[] { "vsd_name", "vsd_casenumber", "vsd_stepid", "vsd_kind", "ownerid", "vsd_escalated", "createdon" };
+        const string open = "<condition attribute=\"vsd_state\" operator=\"eq\" value=\"open\" />";
+        View(wi, "my-work", "My work items", "مهامي", wiColumns, open + "<condition attribute=\"ownerid\" operator=\"eq-userid\" />", isDefault: true);
+        View(wi, "team-work", "My teams' work items", "مهام فرقي", wiColumns, open + "<condition attribute=\"ownerid\" operator=\"eq-userteams\" />");
+        View(wi, "to-claim", "Work items to claim", "مهام بانتظار الاستلام", wiColumns.Append("vsd_queue"),
+            open + "<condition attribute=\"vsd_claimrequired\" operator=\"eq\" value=\"1\" />");
+        View(wi, "open", "All open work items", "كل المهام المفتوحة", wiColumns, open);
+        View(wi, "done", "Completed work items", "المهام المكتملة", wiColumns.Append("vsd_outcome").Append("modifiedon"),
+            "<condition attribute=\"vsd_state\" operator=\"eq\" value=\"completed\" />");
+        ctx.Add("webResource", InboxWebResource, "Work item actions", new
+        {
+            name = InboxWebResource,
+            displayName = new { en = "Work item actions", ar = "إجراءات المهمة" },
+            type = "html",
+            content = "workItemInbox",
+        });
+        var wiForm = $"{wi}.inbox";
+        ctx.Add("form", wiForm, "Work item", new
+        {
+            table = wi,
+            formType = "main",
+            name = new { en = "Work item", ar = "مهمة" },
+            tabs = new object[]
+            {
+                new
+                {
+                    name = "work",
+                    label = new { en = "Work item", ar = "المهمة" },
+                    columns = 1,
+                    webResource = new { name = InboxWebResource, label = new { en = "Actions", ar = "الإجراءات" }, rows = 12 },
+                    fields = new[]
+                    {
+                        new { column = "vsd_name", readOnly = true },
+                        new { column = "vsd_casenumber", readOnly = true },
+                        new { column = "vsd_stepid", readOnly = true },
+                        new { column = "vsd_kind", readOnly = true },
+                        new { column = "vsd_state", readOnly = true },
+                        new { column = "ownerid", readOnly = false },
+                        new { column = "vsd_queue", readOnly = true },
+                        new { column = "vsd_outcome", readOnly = true },
+                        new { column = "vsd_decision", readOnly = true },
+                        new { column = "vsd_comment", readOnly = true },
+                    },
+                },
+            },
+        }, $"table:{wi}", $"webResource:{InboxWebResource}");
+        forms.Add(wiForm);
+
         // Business process flow over the human steps, in journey order.
         var stages = ix.OrderedSteps()
             .Where(s => BpfStepTypes.Contains(s.Type) && s.Channel != Channel.System)
@@ -167,7 +222,7 @@ public sealed class ModelDrivenAppGenerator : ComponentGenerator
                 groups = new object[]
                 {
                     new { id = "cases", title = new { en = "Requests", ar = "الطلبات" }, subAreas = new[] { new { table = caseTable } } },
-                    new { id = "work", title = new { en = "My work", ar = "أعمالي" }, subAreas = queues.Count > 0 ? new[] { new { table = "queueitem" } } : [] },
+                    new { id = "work", title = new { en = "My work", ar = "أعمالي" }, subAreas = new[] { new { table = Runtime.RuntimePlatform.WorkItemTable } }.Concat(queues.Count > 0 ? new[] { new { table = "queueitem" } } : []).ToArray() },
                     new { id = "reference", title = new { en = "Reference data", ar = "البيانات المرجعية" }, subAreas = otherTables.Select(t => new { table = t }).ToArray() },
                 },
             })),
@@ -180,7 +235,7 @@ public sealed class ModelDrivenAppGenerator : ComponentGenerator
             uniqueName = appName,
             name = GeneratorContext.Label(def.Metadata.Name),
             description = GeneratorContext.Label(def.Metadata.Description),
-            tables = new[] { caseTable }.Concat(otherTables).Distinct().ToList(),
+            tables = new[] { caseTable, Runtime.RuntimePlatform.WorkItemTable }.Concat(otherTables).Distinct().ToList(),
             forms,
             views,
             businessProcessFlows = stages.Count > 0 ? new[] { bpfName } : [],

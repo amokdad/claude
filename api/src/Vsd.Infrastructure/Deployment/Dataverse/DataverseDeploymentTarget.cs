@@ -25,18 +25,22 @@ public sealed class DataverseDeploymentTarget(
         : this(name => environments.Get(name ?? environments.DefaultName ?? ""), executors.For)
     {
         Options = name => environments.GetOptions(name ?? environments.DefaultName ?? "");
+        RuntimeAssembly = () => new RuntimeAssemblyBuilder(Progress).EnsureAsync(CancellationToken.None);
     }
 
     /// <summary>Saved settings per environment (the chosen Power Pages site). Settable for tests.</summary>
     internal Func<string?, DataverseEnvironmentOptions?> Options { get; init; } = _ => null;
 
-    /// <summary>Path of the signed workflow engine assembly to install, or null to skip. Settable for tests.</summary>
-    internal Func<string?> RuntimeAssembly { get; init; } = DataverseRuntimeInstaller.FindAssembly;
+    /// <summary>
+    /// Path of the signed workflow engine assembly to install, or null to skip. By default it is built and signed on
+    /// demand (<see cref="RuntimeAssemblyBuilder"/>); without it (tests) an already built one is looked up. Settable for tests.
+    /// </summary>
+    internal Func<Task<string?>>? RuntimeAssembly { get; init; }
     private IReadOnlyList<DeploymentComponent> _desired = [];
 
     /// <summary>Component kinds the target publishes in <see cref="CompleteAsync"/> rather than one by one.</summary>
     public static readonly HashSet<string> PublishedOnComplete =
-        ["form", "view", "sitemap", "appModule", "basicForm", "multistepForm", "webRole", "tablePermission", "webPage", "siteSetting", "contentSnippet"];
+        ["form", "view", "sitemap", "appModule", "webResource", "team", "queue", "basicForm", "multistepForm", "webRole", "tablePermission", "webPage", "siteSetting", "contentSnippet"];
 
     /// <summary>Progress lines for the deploy log (set by the deployment service).</summary>
     public Func<string, Task> Progress { get; set; } = _ => Task.CompletedTask;
@@ -250,11 +254,16 @@ public sealed class DataverseDeploymentTarget(
     public async Task CompleteAsync(DeploymentEnvironmentInfo environment, CancellationToken ct)
     {
         var publisher = new DataversePortalPublisher(Executor, _solution, Progress);
-        await publisher.PublishFormsAsync(_desired, ct);
         var app = new DataverseAppPublisher(Executor, _solution, Progress);
+        foreach (var t in _desired.Where(c => c.Kind == "table" && c.Spec["isQueueEnabled"] is JsonValue v && v.TryGetValue<bool>(out var q) && q))
+                await app.EnsureQueueEnabledAsync((string?)t.Spec["logicalName"] ?? t.Key, ct);
+        await new DataverseOrgPublisher(Executor, Progress).PublishAsync(_desired, ct);
+        var webResources = await app.PublishWebResourcesAsync(_desired, ct);
+        await publisher.PublishFormsAsync(_desired, ct, webResources);
         await app.PublishAsync(_desired, ct);
         await PublishAsync(app, ct);
-        await new DataverseRuntimeInstaller(Executor, _solution, Progress).InstallAsync(RuntimeAssembly(), ServiceCases(_desired), ct);
+        await new DataverseRuntimeInstaller(Executor, _solution, Progress).InstallAsync(
+            await (RuntimeAssembly?.Invoke() ?? Task.FromResult(DataverseRuntimeInstaller.FindAssembly())), ServiceCases(_desired), ct);
         if (Options(environment.Connection) is { PowerPagesSiteId: { } site } o)
             await publisher.PublishSiteAsync(site, o.PowerPagesSiteName, _desired, ct);
         else if (_desired.Any(c => c.Target == "powerpages"))
@@ -272,7 +281,7 @@ public sealed class DataverseDeploymentTarget(
         await Progress(tables.Count == 0 ? "Publishing customizations..." : $"Publishing {string.Join(", ", tables)}{(app.AppModules.Count > 0 ? " and the app" : "")}...");
         OrganizationRequest publish = tables.Count == 0
             ? new PublishAllXmlRequest()
-            : new PublishXmlRequest { ParameterXml = DataverseAppPublisher.PublishXml(tables, app.Sitemaps, app.AppModules) };
+            : new PublishXmlRequest { ParameterXml = DataverseAppPublisher.PublishXml(tables, app.Sitemaps, app.AppModules, app.WebResources) };
         try
         {
             await Executor.ExecuteAsync(publish, ct);
@@ -287,18 +296,20 @@ public sealed class DataverseDeploymentTarget(
     internal static List<DataverseRuntimeInstaller.ServiceCase> ServiceCases(IReadOnlyList<DeploymentComponent> desired) =>
         desired.Where(c => c.Kind == "configRecord" && RuntimePlatform.RecordTable(c) == RuntimePlatform.ServiceConfigTable)
             .Select(RuntimePlatform.ToColumns)
-            .Select(cols => (Key: cols.GetValueOrDefault("vsd_servicekey") as string, Table: cols.GetValueOrDefault("vsd_casetable") as string))
+            .Select(cols => (Key: cols.GetValueOrDefault("vsd_servicekey") as string, Table: cols.GetValueOrDefault("vsd_casetable") as string,
+                Step: cols.GetValueOrDefault("vsd_casestepcolumn") as string))
             .Where(x => !string.IsNullOrEmpty(x.Key) && !string.IsNullOrEmpty(x.Table))
-            .Select(x => new DataverseRuntimeInstaller.ServiceCase(x.Key!, x.Table!))
+            .Select(x => new DataverseRuntimeInstaller.ServiceCase(x.Key!, x.Table!,
+                x.Step is { } step && step.IndexOf('_') > 0 ? step[..step.IndexOf('_')] : "vsd"))
             .DistinctBy(x => x.CaseTable, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
     /// <summary>Tables this deploy wrote forms for or owns.</summary>
     internal static List<string> PublishTables(IReadOnlyList<DeploymentComponent> desired) =>
-        desired.Where(c => (c.Kind == "table" && !c.IsBound) || (c.Kind == "form" && c.Target == "modeldriven") || c.Kind is "basicForm" or "multistepForm")
+        desired.Where(c => (c.Kind == "table" && !c.IsBound && !RuntimePlatform.IsPlatformTable((string?)c.Spec["logicalName"] ?? c.Key))
+                           || (c.Kind == "form" && c.Target == "modeldriven") || c.Kind is "basicForm" or "multistepForm")
             .Select(c => c.Kind == "table" ? (string?)c.Spec["logicalName"] ?? c.Key : (string?)c.Spec["table"])
             .OfType<string>()
-            .Where(t => !RuntimePlatform.IsPlatformTable(t))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.Ordinal)
             .ToList();

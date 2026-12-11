@@ -56,7 +56,9 @@ A full round trip with the reference sample, **Trade License Renewal**:
 1. Open the designer → *Journey / Forms / Rules / Org / Data* tabs edit the definition.
 2. *Simulate*: pick sample inputs and outcomes, see the path, assignees, SLA dates and fees.
 3. *Versions*: move 1.2.0 Draft → InReview → Approved → Published (publish checks run here).
-4. *Deploy*: choose **Dev (simulated)** → *Plan* shows creates/updates/warnings → *Deploy* runs a job with logs.
+4. *Deploy*: choose **Dev (simulated)** → *Plan* shows creates/updates/warnings (a simulated environment always adds a
+   warning that nothing reaches Dataverse, so the deploy must be acknowledged) → *Deploy* runs a job with logs. When a
+   Dataverse environment is connected the Deploy tab picks it by default.
    Plan again and it shows no changes. *Export* downloads the bundle or just the importable solution zip.
 
 Or from a shell (pipelines do the same):
@@ -118,18 +120,13 @@ added to an existing file). Before the first shared environment, switch to EF mi
 
    Check it: `GET /api/dataverse/status` and `/api/dataverse/whoami`. The environment appears in the Deploy tab next to
    the simulated ones. Test/Prod stages are protected (only Approved/Published versions deploy).
-5. **Runtime plug-ins**: sign and register once per environment.
-
-   ```bash
-   cd runtime/Vsd.Runtime.Plugins && sn -k vsd.snk     # then SignAssembly=true, AssemblyOriginatorKeyFile=vsd.snk
-   dotnet build ../Vsd.Runtime.slnx -c Release
-   pac auth create --environment https://<org>.crm4.dynamics.com
-   pac tool prt   # Plug-in Registration Tool: register bin/Release/net462/Vsd.Runtime.Plugins.dll
-   ```
-
-   Register the steps in `runtime/docs/config-tables.md` (StartCase, WorkItem, ActionRequestCallback, PublishVersion,
-   and the `vsd_ProcessDueTimers` custom API) and schedule the timer call (Power Automate recurrence). Run the steps as
-   an application user with the generated **VSD runtime** security role.
+5. **Runtime plug-ins**: nothing to do by hand. The first Dataverse deploy from a machine creates the signing key
+   (`runtime/vsd.snk`, git-ignored: keep it, later versions must be signed with the same key), builds
+   `runtime/Vsd.Runtime.Plugins` in Release whenever the sources changed, and registers the assembly, its steps and the
+   `vsd_ProcessDueTimers` custom API (`RuntimeAssemblyBuilder`, `DataverseRuntimeInstaller`). The API machine needs the
+   .NET SDK for that; pipelines can set `VSD_RUNTIME_ASSEMBLY` to a prebuilt signed DLL (and `VSD_RUNTIME_KEY` to a key
+   kept elsewhere). Schedule the timer call (Power Automate recurrence) and run the steps as an application user with
+   the generated **VSD runtime** security role.
 
 ### Each deploy
 
@@ -153,6 +150,21 @@ added to an existing file). Before the first shared environment, switch to EF mi
 
 For Test/Prod, promote the solution exported from Dev as managed (`pac solution export --managed`) rather than
 deploying from the designer directly.
+
+## What a portal service gets
+
+- **Applicants (Power Pages)**: each request is linked to the signed-in contact (`{prefix}_applicantid`, set by the
+  create form). *My requests* lists them with their status and what waits for the applicant; the read-only request page
+  shows everything they submitted, the status, comments and attachments (notes; staff comments marked `*WEB*` show
+  there, including the comment of a "return for information"), and links to the step when the request is back with
+  them. A later portal step opens the request from `?id=`; submitting it (or pressing the outcome button of a read-only
+  step) writes `{prefix}_applicantaction` and `ApplicantActionPlugin` moves the case on. Without designed table
+  permissions the service gets: submit (global create), *my requests* (contact scope through the applicant lookup),
+  *my contact* (self) and *request notes* (parent).
+- **Staff (model-driven app)**: *My work* → work items (`vsd_workitem`) with views for my work, my teams' work, work to
+  claim and all open/completed work. The work item form has an action panel (web resource `vsd_/workitem/actions.html`)
+  that claims, approves, rejects, returns or completes the item with a comment, and opens the request. Owned teams and
+  their queues are created by the deploy; queue work is also added to the team's Dataverse queue until it is claimed.
 
 ## API surface
 

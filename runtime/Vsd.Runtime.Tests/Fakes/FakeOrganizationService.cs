@@ -66,7 +66,15 @@ namespace Vsd.Runtime.Tests.Fakes
             return new EntityCollection(rows.Select(r => Project(r, q.ColumnSet)).ToList()) { EntityName = q.EntityName };
         }
 
-        public OrganizationResponse Execute(OrganizationRequest request) => throw new NotSupportedException(request.RequestName);
+        /// <summary>Queue requests the runtime sent (AddToQueue / RemoveFromQueue); others are not supported.</summary>
+        public List<OrganizationRequest> Executed { get; } = new List<OrganizationRequest>();
+
+        public OrganizationResponse Execute(OrganizationRequest request)
+        {
+            if (request.RequestName != "AddToQueue" && request.RequestName != "RemoveFromQueue") throw new NotSupportedException(request.RequestName);
+            Executed.Add(request);
+            return new OrganizationResponse();
+        }
 
         public void Associate(string entityName, Guid entityId, Relationship relationship, EntityReferenceCollection relatedEntities) => throw new NotSupportedException();
 

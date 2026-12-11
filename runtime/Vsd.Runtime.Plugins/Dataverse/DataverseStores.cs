@@ -148,12 +148,13 @@ namespace Vsd.Runtime.Plugins.Dataverse
             var q = new QueryExpression(RuntimeSchema.WorkItem.Table)
             {
                 ColumnSet = new ColumnSet(RuntimeSchema.WorkItem.Key, RuntimeSchema.WorkItem.State, RuntimeSchema.WorkItem.AssigneeRef,
-                    RuntimeSchema.WorkItem.TeamRef, RuntimeSchema.WorkItem.Escalated, RuntimeSchema.WorkItem.StepId),
+                    RuntimeSchema.WorkItem.TeamRef, RuntimeSchema.WorkItem.Escalated, RuntimeSchema.WorkItem.StepId, RuntimeSchema.WorkItem.ClaimRequired),
             };
             q.Criteria.AddCondition(RuntimeSchema.WorkItem.Instance, ConditionOperator.Equal, Guid.Parse(state.CaseId));
             var existing = _service.RetrieveMultiple(q).Entities
                 .GroupBy(e => e.GetAttributeValue<string>(RuntimeSchema.WorkItem.Key))
                 .ToDictionary(g => g.Key ?? "", g => g.First());
+            Entity instance = null;
 
             foreach (var item in state.WorkItems)
             {
@@ -164,7 +165,8 @@ namespace Vsd.Runtime.Plugins.Dataverse
                               || row.GetAttributeValue<string>(RuntimeSchema.WorkItem.AssigneeRef) != item.AssigneeUserId
                               || row.GetAttributeValue<string>(RuntimeSchema.WorkItem.TeamRef) != item.TeamId
                               || row.GetAttributeValue<string>(RuntimeSchema.WorkItem.StepId) != item.StepId
-                              || row.GetAttributeValue<bool>(RuntimeSchema.WorkItem.Escalated) != item.Escalated;
+                              || row.GetAttributeValue<bool>(RuntimeSchema.WorkItem.Escalated) != item.Escalated
+                              || row.GetAttributeValue<bool>(RuntimeSchema.WorkItem.ClaimRequired) != item.ClaimRequired;
                 if (!changed) continue;
 
                 target[RuntimeSchema.WorkItem.State] = item.State;
@@ -174,39 +176,148 @@ namespace Vsd.Runtime.Plugins.Dataverse
                 target[RuntimeSchema.WorkItem.Queue] = item.Queue;
                 target[RuntimeSchema.WorkItem.ClaimRequired] = item.ClaimRequired;
                 target[RuntimeSchema.WorkItem.Escalated] = item.Escalated;
+                target[RuntimeSchema.WorkItem.Actions] = item.State == WorkItemStates.Open ? ActionsJson(item, model) : "[]";
                 if (item.State != WorkItemStates.Open)
                 {
                     target[RuntimeSchema.WorkItem.Outcome] = item.Outcome;
                     target[RuntimeSchema.WorkItem.Comment] = item.Comment;
                 }
-                var owner = OwnerFor(item, model);
+                var owner = OwnerFor(item, model, _service);
                 if (owner != null) target[RuntimeSchema.WorkItem.Owner] = owner;
 
+                Guid id;
                 if (row == null)
                 {
+                    if (instance == null)
+                        instance = _service.Retrieve(RuntimeSchema.Instance.Table, Guid.Parse(state.CaseId),
+                            new ColumnSet(RuntimeSchema.Instance.RegardingTable, RuntimeSchema.Instance.RegardingId));
                     target[RuntimeSchema.WorkItem.Instance] = new EntityReference(RuntimeSchema.Instance.Table, Guid.Parse(state.CaseId));
                     target[RuntimeSchema.WorkItem.Key] = item.Id;
                     target[RuntimeSchema.WorkItem.Kind] = item.Kind;
-                    target[RuntimeSchema.WorkItem.Name] = Truncate(item.StepId + (item.ApprovalLevelId == null ? "" : " / " + item.ApprovalLevelId), 100);
-                    _service.Create(target);
+                    target[RuntimeSchema.WorkItem.RegardingTable] = instance.GetAttributeValue<string>(RuntimeSchema.Instance.RegardingTable);
+                    target[RuntimeSchema.WorkItem.RegardingId] = instance.GetAttributeValue<string>(RuntimeSchema.Instance.RegardingId);
+                    var number = CaseNumber(state, model);
+                    target[RuntimeSchema.WorkItem.CaseNumber] = Truncate(number, 100);
+                    target[RuntimeSchema.WorkItem.Name] = Truncate(WorkItemTitle(item, model, number), 100);
+                    id = _service.Create(target);
                 }
                 else
                 {
                     _service.Update(target);
+                    id = row.Id;
                 }
+                SyncQueue(id, item, model);
             }
         }
 
-        /// <summary>Maps a definition user/team id to the Dataverse owner (dataverseId in the org model).</summary>
-        public static EntityReference OwnerFor(WorkItem item, ServiceModel model)
+        /// <summary>"Review request · CR-2026-000012" (the step's English name, the approval level, the request number).</summary>
+        internal static string WorkItemTitle(WorkItem item, ServiceModel model, string caseNumber)
+        {
+            var step = model.HasStep(item.StepId) ? model.Step(item.StepId) : null;
+            var title = (step?.NameEn ?? item.StepId) + (item.ApprovalLevelId == null ? "" : " / " + item.ApprovalLevelId);
+            return string.IsNullOrEmpty(caseNumber) ? title : title + " · " + caseNumber;
+        }
+
+        private static string CaseNumber(CaseState state, ServiceModel model)
+        {
+            var root = state.Root("case");
+            return model.CaseNumberColumn != null && root.TryGetValue(model.CaseNumberColumn, out var v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
+        }
+
+        /// <summary>
+        /// What the inbox offers on an open work item: claim when it waits in a queue, then approve / reject / return for
+        /// approvals and votes, or one button per outcome of a task step. Labels come from the definition (en/ar).
+        /// </summary>
+        internal static string ActionsJson(WorkItem item, ServiceModel model)
+        {
+            var actions = new List<object>();
+            Dictionary<string, object> A(string type, string id, string en, string ar) =>
+                new Dictionary<string, object> { ["type"] = type, ["id"] = id, ["en"] = en, ["ar"] = ar ?? en };
+            if (item.ClaimRequired && item.AssigneeUserId == null) actions.Add(A("claim", "claim", "Claim", "استلام"));
+            if (item.Kind == WorkItemKinds.Approval || item.Kind == WorkItemKinds.Vote)
+            {
+                actions.Add(A("decision", "approve", "Approve", "اعتماد"));
+                actions.Add(A("decision", "reject", "Reject", "رفض"));
+                if (item.Kind == WorkItemKinds.Approval) actions.Add(A("decision", "return", "Return for changes", "إعادة للتعديل"));
+            }
+            else if (model.HasStep(item.StepId))
+            {
+                var step = model.Step(item.StepId);
+                foreach (var o in step.OutcomeIds.Where(o => o != null))
+                {
+                    var label = step.OutcomeLabels.TryGetValue(o, out var l) ? l : new[] { o, null };
+                    actions.Add(A("outcome", o, label[0], label[1]));
+                }
+            }
+            return JsonValue.Write(actions);
+        }
+
+        /// <summary>
+        /// Work routed to a team queue also appears in that Dataverse queue (found by the team's name), so staff can use
+        /// the standard Queues views; it leaves the queue when it is claimed or done. Queue problems never stop a case.
+        /// </summary>
+        private void SyncQueue(Guid workItemId, WorkItem item, ServiceModel model)
+        {
+            if (item.Queue == null) return;
+            try
+            {
+                var name = model.Teams.TryGetValue(item.Queue, out var team) && !string.IsNullOrEmpty(team.Name) ? team.Name : item.Queue;
+                var queue = FindByName(_service, "queue", "name", name);
+                if (queue == null) return;
+                var iq = new QueryExpression("queueitem") { ColumnSet = new ColumnSet("queueitemid") };
+                iq.Criteria.AddCondition("objectid", ConditionOperator.Equal, workItemId);
+                iq.Criteria.AddCondition("statecode", ConditionOperator.Equal, 0);
+                var current = _service.RetrieveMultiple(iq).Entities.FirstOrDefault();
+                var waiting = item.State == WorkItemStates.Open && item.AssigneeUserId == null;
+                if (waiting && current == null)
+                {
+                    _service.Execute(new Microsoft.Crm.Sdk.Messages.AddToQueueRequest
+                    {
+                        DestinationQueueId = queue.Id,
+                        Target = new EntityReference(RuntimeSchema.WorkItem.Table, workItemId),
+                    });
+                }
+                else if (!waiting && current != null)
+                {
+                    _service.Execute(new Microsoft.Crm.Sdk.Messages.RemoveFromQueueRequest { QueueItemId = current.Id });
+                }
+            }
+            catch (Exception)
+            {
+                // queue membership is a convenience view; the work item row is the source of truth
+            }
+        }
+
+        private static readonly ConcurrentDictionary<string, Guid> NameCache = new ConcurrentDictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+
+        private static Entity FindByName(IOrganizationService service, string table, string column, string name)
+        {
+            if (service == null || string.IsNullOrEmpty(name)) return null;
+            var key = table + "|" + name;
+            if (NameCache.TryGetValue(key, out var cached)) return new Entity(table, cached);
+            var q = new QueryExpression(table) { ColumnSet = new ColumnSet(column), TopCount = 1 };
+            q.Criteria.AddCondition(column, ConditionOperator.Equal, name);
+            var found = service.RetrieveMultiple(q).Entities.FirstOrDefault();
+            if (found != null) NameCache[key] = found.Id;
+            return found;
+        }
+
+        /// <summary>
+        /// Maps a definition user/team id to the Dataverse owner: org.users[].dataverseId / org.teams[].dataverseId, else a
+        /// raw user guid, else (with a service to look it up) the Dataverse team that has the designer team's name.
+        /// </summary>
+        public static EntityReference OwnerFor(WorkItem item, ServiceModel model, IOrganizationService service = null)
         {
             if (item.AssigneeUserId != null && !item.AssignedToApplicant && model.Users.TryGetValue(item.AssigneeUserId, out var user)
                 && Guid.TryParse(user.DataverseId, out var userGuid))
                 return new EntityReference("systemuser", userGuid);
             if (item.AssigneeUserId != null && Guid.TryParse(item.AssigneeUserId, out var rawUser) && !item.AssignedToApplicant)
                 return new EntityReference("systemuser", rawUser);
-            if (item.TeamId != null && model.Teams.TryGetValue(item.TeamId, out var team) && Guid.TryParse(team.DataverseId, out var teamGuid))
-                return new EntityReference("team", teamGuid);
+            if (item.TeamId != null && model.Teams.TryGetValue(item.TeamId, out var team))
+            {
+                if (Guid.TryParse(team.DataverseId, out var teamGuid)) return new EntityReference("team", teamGuid);
+                if (FindByName(service, "team", "name", team.Name) is { } found) return new EntityReference("team", found.Id);
+            }
             return null;
         }
 
