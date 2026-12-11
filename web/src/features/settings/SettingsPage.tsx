@@ -18,6 +18,7 @@ import { EmptyState, LoadingState } from '@/shared/States';
 import { useDefinition } from '@/state/DefinitionContext';
 import { dataverseStore } from '@/features/data/useDataverse';
 import { SitePicker } from './SitePicker';
+import { AiSettingsCard } from '@/features/ai/AiSettingsCard';
 import { ApiError, settingsApi, type EnvironmentInput, type EnvironmentView, type TestResult } from './settingsApi';
 
 const L = {
@@ -348,6 +349,7 @@ export function SettingsPage() {
           </li>
         ))}
       </ul>
+      <AiSettingsCard />
     </>
   );
 }
