@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Field, Input, Link, makeStyles, mergeClasses, Switch, Text, tokens, Tooltip } from '@fluentui/react-components';
+import { Badge, Button, Field, Input, Link, makeStyles, mergeClasses, shorthands, Switch, Text, tokens, Tooltip } from '@fluentui/react-components';
 import {
   AddRegular,
   ArrowDownRegular,
@@ -15,6 +15,7 @@ import {
 import type { ServiceDefinition, StatusCategory } from '@/generated/serviceDefinition';
 import { t, type Lang } from '@/shared/i18n';
 import { EmptyState } from '@/shared/States';
+import { useDefinition } from '@/state/DefinitionContext';
 import { LocalizedInput, PickField, useInspectorStyles } from './controls';
 import { L } from './labels';
 import {
@@ -45,7 +46,7 @@ const useStyles = makeStyles({
     background: tokens.colorNeutralBackground1,
     overflow: 'hidden',
   },
-  itemOpen: { borderColor: tokens.colorBrandStroke1, boxShadow: tokens.shadow4 },
+  itemOpen: { ...shorthands.borderColor(tokens.colorBrandStroke1), boxShadow: tokens.shadow4 },
   summary: {
     display: 'flex',
     alignItems: 'center',
@@ -89,8 +90,14 @@ interface Props {
   lang: Lang;
   /** Status to open on first render (e.g. the one the selected step uses). */
   focusId?: string;
-  onSelectStep: (id: string) => void;
-  onClose: () => void;
+  onSelectStep?: (id: string, subProcessId?: string) => void;
+  onClose?: () => void;
+}
+
+/** Self-contained status editor bound to the open definition (for the wizard and other pages). */
+export function StatusesEditor({ onSelectStep }: { onSelectStep?: Props['onSelectStep'] }) {
+  const { definition, update, lang } = useDefinition();
+  return <StatusPanel def={definition} update={update} lang={lang} onSelectStep={onSelectStep} />;
 }
 
 /**
@@ -118,7 +125,7 @@ export function StatusPanel({ def, update, lang, focusId, onSelectStep, onClose 
         <Button size="small" appearance="primary" icon={<AddRegular />} onClick={add}>
           {L('Add status', 'إضافة حالة', lang)}
         </Button>
-        <Button size="small" appearance="subtle" icon={<DismissRegular />} aria-label={L('Close', 'إغلاق', lang)} onClick={onClose} />
+        {onClose && <Button size="small" appearance="subtle" icon={<DismissRegular />} aria-label={L('Close', 'إغلاق', lang)} onClick={onClose} />}
       </div>
       <Text size={200} block className={s.muted} style={{ marginBlock: tokens.spacingVerticalS }}>
         {L(
@@ -157,7 +164,7 @@ export function StatusPanel({ def, update, lang, focusId, onSelectStep, onClose 
                       {t(st.label, lang) || st.id}
                     </Text>
                     <Text size={200} className={mergeClasses(s.muted, s.ellipsis)}>
-                      {lang === 'ar' ? st.label.en : st.label.ar ?? '—'} · {used.length} {L('steps', 'خطوات', lang)}
+                      {used.length === 1 ? L('1 step', 'خطوة واحدة', lang) : `${used.length} ${L('steps', 'خطوات', lang)}`} · <bdi>{lang === 'ar' ? st.label.en : st.label.ar ?? '—'}</bdi>
                     </Text>
                   </button>
                   {cat && st.category && (
@@ -222,7 +229,7 @@ function StatusEditor({
   lang: Lang;
   onRenamed: (id: string) => void;
   onDeleted: () => void;
-  onSelectStep: (id: string) => void;
+  onSelectStep?: (id: string, subProcessId?: string) => void;
 }) {
   const s = useStyles();
   const ui = useInspectorStyles();
@@ -281,10 +288,11 @@ function StatusEditor({
             {L('no step yet. Pick it in a step’s Case status.', 'لا توجد خطوة بعد. اخترها في حالة الطلب للخطوة.', lang)}
           </Text>
         ) : (
-          used.map((step, i) => (
-            <Text size={200} key={step.id}>
-              <Link as="button" onClick={() => onSelectStep(step.id)}>
+          used.map(({ step, subProcessId }, i) => (
+            <Text size={200} key={`${subProcessId ?? ''}/${step.id}`}>
+              <Link as="button" disabled={!onSelectStep} onClick={() => onSelectStep?.(step.id, subProcessId)}>
                 {t(step.name, lang) || step.id}
+                {subProcessId ? ` (${t(def.subProcesses?.find((p) => p.id === subProcessId)?.name, lang) || subProcessId})` : ''}
               </Link>
               {i < used.length - 1 ? ',' : ''}
             </Text>

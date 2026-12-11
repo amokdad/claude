@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Vsd.Domain.Definition;
 
 namespace Vsd.Compiler.Validation;
@@ -6,7 +7,7 @@ namespace Vsd.Compiler.Validation;
 /// Semantic checks that JSON Schema cannot express: references between steps, forms, strategies,
 /// policies, actions and fees; journey graph sanity. Mirrors schema/scripts/validate.mjs (crossCheck).
 /// </summary>
-public static class DefinitionValidator
+public static partial class DefinitionValidator
 {
     public static IReadOnlyList<DefinitionIssue> Validate(ServiceDefinition def)
     {
@@ -48,6 +49,11 @@ public static class DefinitionValidator
         var fees = Ids(def.Fees, f => f.Id);
         var roles = Ids(def.Org?.Roles, r => r.Id);
         var statuses = Ids(def.Journey.StatusModel, s => s.Id);
+        var subProcesses = (def.SubProcesses ?? []).Where(x => x.Id is not null).GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        static bool IsEmpty(SubProcess sp) => !(sp.Journey?.Steps ?? []).Any(x => x.Type is not StepType.Start and not StepType.End);
+
+        if (statuses.Count == 0 && steps.Count > 0)
+            Warn("noStatuses", "journey.statusModel", "The service has no case statuses, so applicants and staff cannot see where a case is.");
 
         void Ref(HashSet<string> set, string? id, string what, string path)
         {
@@ -74,6 +80,14 @@ public static class DefinitionValidator
             var invocations = (s.OnEnter ?? []).Concat(s.OnExit ?? []).Concat((s.Timers ?? []).SelectMany(t => t.Actions ?? []));
             foreach (var a in invocations) Ref(actions, a.ActionId, "action", p + ".actions");
             foreach (var t in s.Timers ?? []) Ref(stepIds, t.TargetStepId, "step", p + $".timers[{t.Id}].targetStepId");
+
+            if (s.SubProcess?.SubProcessId is { } spId)
+            {
+                if (!subProcesses.TryGetValue(spId, out var sp))
+                    Error("unknownRef", p + ".subProcess.subProcessId", $"Unknown sub-process '{spId}'.");
+                else if (IsEmpty(sp))
+                    Warn("emptySubProcess", p + ".subProcess.subProcessId", $"Sub-process '{spId}' has no steps between its start and end.");
+            }
 
             switch (s.Type)
             {
@@ -135,6 +149,27 @@ public static class DefinitionValidator
             Ref(strategies, a.FallbackStrategyId, "assignment strategy", $"assignmentStrategies[{a.Id}].fallbackStrategyId");
         }
 
+        foreach (var sp in def.SubProcesses ?? [])
+            if (IsEmpty(sp) && !steps.Any(x => x.SubProcess?.SubProcessId == sp.Id))
+                Warn("emptySubProcess", $"subProcesses[{sp.Id}]", $"Sub-process '{sp.Id}' has no steps between its start and end.");
+
+        // Choice fields that point to a shared choice list that does not exist.
+        var choiceSets = Ids(def.Data?.Choices, c => c.Name);
+        foreach (var f in def.Forms ?? [])
+            foreach (var sec in f.Sections ?? [])
+                foreach (var fld in sec.Fields ?? [])
+                    if (fld.OptionSetRef is { } cs && !choiceSets.Contains(cs))
+                        Warn("unknownChoice", $"forms[{f.Id}].fields[{fld.Id}].optionSetRef", $"Field '{fld.Id}' uses unknown choice list '{cs}'.");
+
+        // var.<id> used anywhere (conditions, expressions, mappings) must be a declared variable.
+        var variables = Ids(def.Variables, v => v.Id);
+        var used = VarRef().Matches(def.ToJson()).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        foreach (var v in used.Where(v => !variables.Contains(v)).Order(StringComparer.Ordinal))
+            Warn("unknownVariable", "variables", $"'var.{v}' is used but no variable '{v}' is defined.");
+
         return issues;
     }
+
+    [GeneratedRegex(@"\bvar\.([A-Za-z][A-Za-z0-9_]*)")]
+    private static partial Regex VarRef();
 }

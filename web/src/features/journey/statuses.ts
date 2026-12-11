@@ -1,4 +1,4 @@
-import type { LocalizedText, ServiceDefinition, StatusCategory, StatusModel } from '@/generated/serviceDefinition';
+import type { LocalizedText, ServiceDefinition, StatusCategory, StatusModel, Step } from '@/generated/serviceDefinition';
 import { uniqueId } from './model';
 
 /**
@@ -84,18 +84,18 @@ export function moveStatus(def: ServiceDefinition, id: string, delta: number): S
 
 /** Rewrites every reference to a status id. `to = undefined` removes the references. */
 function rewriteRefs(def: ServiceDefinition, from: string, to: string | undefined): ServiceDefinition {
+  const fixSteps = (steps: Step[]) =>
+    steps.map((s) => {
+      if (s.status !== from) return s;
+      const copy = { ...s };
+      if (to) copy.status = to;
+      else delete copy.status;
+      return copy;
+    });
   let next: ServiceDefinition = {
     ...def,
-    journey: {
-      ...def.journey,
-      steps: def.journey.steps.map((s) => {
-        if (s.status !== from) return s;
-        const copy = { ...s };
-        if (to) copy.status = to;
-        else delete copy.status;
-        return copy;
-      }),
-    },
+    journey: { ...def.journey, steps: fixSteps(def.journey.steps) },
+    ...(def.subProcesses ? { subProcesses: def.subProcesses.map((p) => ({ ...p, journey: { ...p.journey, steps: fixSteps(p.journey.steps) } })) } : {}),
   };
   if (def.sla?.policies?.some((p) => p.pauseOnStatuses?.includes(from))) {
     next = {
@@ -105,7 +105,7 @@ function rewriteRefs(def: ServiceDefinition, from: string, to: string | undefine
         policies: def.sla.policies.map((p) => {
           if (!p.pauseOnStatuses?.includes(from)) return p;
           const list = p.pauseOnStatuses.flatMap((x) => (x === from ? (to ? [to] : []) : [x]));
-          const copy = { ...p, pauseOnStatuses: list };
+          const copy: typeof p = { ...p, pauseOnStatuses: list };
           if (!list.length) delete copy.pauseOnStatuses;
           return copy;
         }),
@@ -121,7 +121,36 @@ function rewriteRefs(def: ServiceDefinition, from: string, to: string | undefine
       },
     };
   }
-  return next;
+  return to ? renameInConditions(next, from, to) : next;
+}
+
+/** Rewrites `case.status` comparisons (conditions anywhere in the definition) from one id to another. */
+function renameInConditions(def: ServiceDefinition, from: string, to: string): ServiceDefinition {
+  const swap = (v: unknown): unknown => (v === from ? to : Array.isArray(v) ? v.map((x) => (x === from ? to : x)) : v);
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (!node || typeof node !== 'object') return node;
+    const obj = node as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) out[k] = walk(v);
+    if (obj.op === 'compare' && obj.left === 'case.status' && 'right' in obj) out.right = swap(obj.right);
+    return out;
+  };
+  return JSON.stringify(def).includes('case.status') ? (walk(def) as ServiceDefinition) : def;
+}
+
+/** Status ids that `case.status` comparisons in conditions refer to. */
+export function statusIdsInConditions(def: ServiceDefinition): string[] {
+  const found = new Set<string>();
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (!node || typeof node !== 'object') return;
+    const obj = node as Record<string, unknown>;
+    if (obj.op === 'compare' && obj.left === 'case.status') for (const v of [obj.right].flat()) if (typeof v === 'string' && v) found.add(v);
+    Object.values(obj).forEach(walk);
+  };
+  walk(def);
+  return [...found];
 }
 
 export function renameStatusId(def: ServiceDefinition, from: string, to: string): ServiceDefinition {
@@ -144,7 +173,10 @@ export function deleteStatus(def: ServiceDefinition, id: string): ServiceDefinit
   );
 }
 
-/** Steps that set this status when a case enters them. */
-export function stepsUsingStatus(def: ServiceDefinition, id: string) {
-  return def.journey.steps.filter((s) => s.status === id);
+/** Steps (main journey and sub-processes) that set this status when a case enters them. */
+export function stepsUsingStatus(def: ServiceDefinition, id: string): { step: Step; subProcessId?: string }[] {
+  return [
+    ...def.journey.steps.filter((s) => s.status === id).map((step) => ({ step })),
+    ...(def.subProcesses ?? []).flatMap((p) => p.journey.steps.filter((s) => s.status === id).map((step) => ({ step, subProcessId: p.id }))),
+  ];
 }
