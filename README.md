@@ -128,8 +128,13 @@ added to an existing file). Before the first shared environment, switch to EF mi
    ```
 
    Register the steps in `runtime/docs/config-tables.md` (StartCase, WorkItem, ActionRequestCallback, PublishVersion,
-   and the `vsd_ProcessDueTimers` custom API) and schedule the timer call (Power Automate recurrence). Run the steps as
-   an application user with the generated **VSD runtime** security role.
+   and the `vsd_ProcessDueTimers` custom API). Run the steps as an application user with the generated **VSD runtime**
+   security role. (Deploy does this for you when the signed assembly is built.)
+6. **Timers and notifications**: Deploy installs two cloud flows, *VSD: process due timers* (every 5 minutes) and
+   *VSD: send notifications* (Office 365 Outlook email, SMS through the `vsd_smswebhookurl` gateway). They need a
+   Dataverse and an Outlook connection, which only a person can sign in to: if the environment has none in use yet,
+   pick them once under make.powerapps.com → Solutions → *your solution* → Connection references, then deploy again.
+   Details: `runtime/docs/config-tables.md` → "Scheduling and delivery".
 
 ### Each deploy
 

@@ -35,6 +35,10 @@ namespace Vsd.Runtime.Engine.Definition
         public Dictionary<string, UserModel> Users = new Dictionary<string, UserModel>(StringComparer.Ordinal);
         public Dictionary<string, TeamModel> Teams = new Dictionary<string, TeamModel>(StringComparer.Ordinal);
         public List<FeeModel> Fees = new List<FeeModel>();
+        /// <summary>Service display name ({ en, ar }), used in notification subjects.</summary>
+        public Dictionary<string, object> Name;
+        /// <summary>Applicant contact fields found on the forms (type email / phone): field id + bound column.</summary>
+        public List<ContactFieldModel> ContactFields = new List<ContactFieldModel>();
 
         private Dictionary<string, StepModel> _stepIndex;
 
@@ -63,6 +67,7 @@ namespace Vsd.Runtime.Engine.Definition
             var ver = J.Obj(root, "versioning");
             var journey = J.Obj(root, "journey") ?? throw new WorkflowException("Definition has no journey.");
             m.ServiceId = J.Str(meta, "id");
+            m.Name = J.Obj(meta, "name");
             m.Version = J.Str(ver, "version");
             m.Status = J.Str(ver, "status");
             m.InFlightPolicy = J.Str(ver, "inFlightPolicy") ?? "finishOnOriginal";
@@ -219,6 +224,7 @@ namespace Vsd.Runtime.Engine.Definition
                     ManagerUserId = J.Str(u, "managerUserId"),
                     RoleIds = J.Strs(u, "roleIds"),
                     DataverseId = J.Str(u, "dataverseId"),
+                    Email = J.Str(u, "email"),
                     OutOfOfficeFrom = ParseDate(J.Str(ooo, "from")),
                     OutOfOfficeUntil = ParseDate(J.Str(ooo, "until")),
                     DelegateUserId = J.Str(ooo, "delegateUserId"),
@@ -236,6 +242,18 @@ namespace Vsd.Runtime.Engine.Definition
                     DataverseId = J.Str(t, "dataverseId"),
                 };
             }
+
+            foreach (var form in J.Objs(root, "forms"))
+                foreach (var section in J.Objs(form, "sections"))
+                    foreach (var field in J.Objs(section, "fields"))
+                    {
+                        var type = J.Str(field, "type");
+                        if (type != "email" && type != "phone") continue;
+                        var id = J.Str(field, "id");
+                        if (id == null || m.ContactFields.Any(c => c.FieldId == id)) continue;
+                        var binding = J.Obj(field, "binding");
+                        m.ContactFields.Add(new ContactFieldModel { FieldId = id, Kind = type, Column = J.Str(binding, "column"), Path = J.Str(binding, "path") });
+                    }
 
             foreach (var f in J.Objs(root, "fees"))
             {
@@ -533,9 +551,21 @@ namespace Vsd.Runtime.Engine.Definition
         public string ManagerUserId;
         public List<string> RoleIds = new List<string>();
         public string DataverseId;
+        public string Email;
         public DateTime? OutOfOfficeFrom;
         public DateTime? OutOfOfficeUntil;
         public string DelegateUserId;
+    }
+
+    public sealed class ContactFieldModel
+    {
+        public string FieldId;
+        /// <summary>email | phone</summary>
+        public string Kind;
+        /// <summary>Column on the case table the field is bound to, when any.</summary>
+        public string Column;
+        /// <summary>Data path of the binding (e.g. applicant.contact.emailaddress1), when any.</summary>
+        public string Path;
     }
 
     public sealed class TeamModel

@@ -300,7 +300,7 @@ namespace Vsd.Runtime.Plugins.Dataverse
 
         public void Notify(NotificationRequest r)
         {
-            Queue(r.CaseId, "notify", r.ActionId, r.StepId, new Dictionary<string, object>
+            var payload = new Dictionary<string, object>
             {
                 ["channels"] = r.Channels,
                 ["users"] = r.RecipientUserIds,
@@ -309,7 +309,9 @@ namespace Vsd.Runtime.Plugins.Dataverse
                 ["templateId"] = r.TemplateId,
                 ["subject"] = r.Subject,
                 ["body"] = r.Body,
-            }, 1, null);
+            };
+            foreach (var kv in NotificationDelivery.Build(_service, r)) payload[kv.Key] = kv.Value;
+            Queue(r.CaseId, "notify", r.ActionId, r.StepId, payload, 1, null);
         }
 
         public string CreateRecord(string caseId, string table, IDictionary<string, object> values, bool relateToCase)

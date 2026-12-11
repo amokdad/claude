@@ -482,6 +482,65 @@ public class DataverseTargetTests
     }
 
     [Fact]
+    public async Task Runtime_flows_install_off_until_a_connection_is_chosen_and_a_second_run_creates_nothing()
+    {
+        var env = new FakeEnvironment();
+        var log = new List<string>();
+        var flows = new DataverseRuntimeFlows(env, "contactrequest", m => { log.Add(m); return Task.CompletedTask; });
+
+        await flows.InstallAsync(default);
+
+        Assert.Equal(2, env.Rows("connectionreference").Count());
+        Assert.All(env.Rows("connectionreference"), r => Assert.False(r.Contains("connectionid")));
+        var rows = env.Rows("workflow").ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, r => Assert.Equal(5, r.GetAttributeValue<OptionSetValue>("category").Value));
+        var timers = System.Text.Json.Nodes.JsonNode.Parse(rows.Single(r => r.Id == DataverseRuntimeFlows.TimersFlowId).GetAttributeValue<string>("clientdata"))!;
+        Assert.Equal("vsd_runtime_dataverse", (string?)timers["properties"]!["connectionReferences"]!["shared_commondataserviceforapps"]!["connection"]!["connectionReferenceLogicalName"]);
+        Assert.Equal("vsd_ProcessDueTimers", (string?)timers["properties"]!["definition"]!["actions"]!["Process_due_timers"]!["inputs"]!["parameters"]!["actionName"]);
+        Assert.Single(env.Rows("environmentvariabledefinition"), r => r.GetAttributeValue<string>("schemaname") == "vsd_smswebhookurl");
+        Assert.Equal(2, log.Count(l => l.Contains("is installed but off", StringComparison.Ordinal)));
+        Assert.DoesNotContain(env.Sent, r => r is UpdateRequest u && u.Target.LogicalName == "workflow");
+
+        var sent = env.Sent.Count;
+        await flows.InstallAsync(default);
+        Assert.DoesNotContain(env.Sent.Skip(sent), r => r is CreateRequest);
+    }
+
+    [Fact]
+    public async Task Runtime_flows_reuse_an_existing_connection_and_turn_on()
+    {
+        var env = new FakeEnvironment();
+        env.Seed(new Entity("connectionreference") { ["connectionreferencelogicalname"] = "cr_dataverse", ["connectionreferencedisplayname"] = "Dataverse",
+            ["connectorid"] = "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps", ["connectionid"] = "conn-dv" });
+        env.Seed(new Entity("connectionreference") { ["connectionreferencelogicalname"] = "cr_outlook", ["connectionreferencedisplayname"] = "Outlook",
+            ["connectorid"] = "/providers/Microsoft.PowerApps/apis/shared_office365", ["connectionid"] = "conn-o365" });
+        var log = new List<string>();
+
+        await new DataverseRuntimeFlows(env, null, m => { log.Add(m); return Task.CompletedTask; }).InstallAsync(default);
+
+        Assert.Equal("conn-dv", env.Rows("connectionreference").Single(r => r.GetAttributeValue<string>("connectionreferencelogicalname") == "vsd_runtime_dataverse").GetAttributeValue<string>("connectionid"));
+        Assert.Equal("conn-o365", env.Rows("connectionreference").Single(r => r.GetAttributeValue<string>("connectionreferencelogicalname") == "vsd_runtime_outlook").GetAttributeValue<string>("connectionid"));
+        var turnedOn = env.Sent.OfType<UpdateRequest>().Where(u => u.Target.LogicalName == "workflow" && u.Target.GetAttributeValue<OptionSetValue>("statecode")?.Value == 1).Select(u => u.Target.Id).ToList();
+        Assert.Equal([DataverseRuntimeFlows.TimersFlowId, DataverseRuntimeFlows.NotificationsFlowId], turnedOn);
+        Assert.DoesNotContain(log, l => l.Contains("is installed but off", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Notification_flow_sends_the_prepared_email_and_marks_the_request()
+    {
+        var def = DataverseRuntimeFlows.NotificationsDefinition();
+        var trigger = def["triggers"]!["When_an_action_request_is_added"]!["inputs"]!["parameters"]!;
+        Assert.Equal("vsd_actionrequest", (string?)trigger["subscriptionRequest/entityname"]);
+        Assert.Equal("vsd_type eq 'notify'", (string?)trigger["subscriptionRequest/filterexpression"]);
+        var deliver = def["actions"]!["Deliver"]!["actions"]!;
+        Assert.Equal("SendEmailV2", (string?)deliver["If_there_is_an_email"]!["actions"]!["Send_an_email"]!["inputs"]!["host"]!["operationId"]);
+        Assert.Equal("succeeded", (string?)def["actions"]!["Mark_succeeded"]!["inputs"]!["parameters"]!["item/vsd_status"]);
+        Assert.Equal("failed", (string?)def["actions"]!["Mark_failed"]!["inputs"]!["parameters"]!["item/vsd_status"]);
+        Assert.True(DataverseRuntimeFlows.SameJson(DataverseRuntimeFlows.ClientData(DataverseRuntimeFlows.Flows[1]), DataverseRuntimeFlows.ClientData(DataverseRuntimeFlows.Flows[1])));
+    }
+
+    [Fact]
     public async Task Unsigned_or_missing_engine_is_skipped_with_a_hint()
     {
         var env = new FakeEnvironment();

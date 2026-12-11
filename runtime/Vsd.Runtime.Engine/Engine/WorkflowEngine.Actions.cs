@@ -245,7 +245,81 @@ namespace Vsd.Runtime.Engine.Engine
             }
             request.RecipientUserIds = request.RecipientUserIds.Distinct().ToList();
             request.RecipientTeamIds = request.RecipientTeamIds.Distinct().ToList();
+            ResolveDelivery(request, action);
             return request;
+        }
+
+        /// <summary>
+        /// Fills in what the delivery flow needs: addresses (org users' email, team members, the applicant's email and
+        /// phone fields), Dataverse ids to look up when the definition has no address, and the rendered texts.
+        /// </summary>
+        private void ResolveDelivery(NotificationRequest request, ActionModel action)
+        {
+            request.ActionName = J.Str(action.Raw, "name") ?? action.Id;
+            var users = new List<string>(request.RecipientUserIds);
+            foreach (var teamId in request.RecipientTeamIds)
+            {
+                if (!Model.Teams.TryGetValue(teamId, out var team)) { AddGuid(request.DataverseTeamIds, teamId); continue; }
+                if (team.MemberUserIds.Count > 0) users.AddRange(team.MemberUserIds);
+                else AddGuid(request.DataverseTeamIds, team.DataverseId);
+            }
+            foreach (var userId in users.Distinct())
+            {
+                if (Model.Users.TryGetValue(userId, out var user))
+                {
+                    if (!string.IsNullOrWhiteSpace(user.Email)) AddText(request.RecipientEmails, user.Email);
+                    else AddGuid(request.DataverseUserIds, user.DataverseId);
+                }
+                else AddGuid(request.DataverseUserIds, userId); // a raw systemuser id
+            }
+            if (request.ToApplicant)
+            {
+                request.ApplicantRef = State.SubmitterUserId;
+                var rules = Rules;
+                foreach (var field in Model.ContactFields)
+                {
+                    var value = RuleValues.ToText(rules.Resolve("form." + field.FieldId));
+                    if (string.IsNullOrWhiteSpace(value) && field.Path != null) value = RuleValues.ToText(rules.Resolve(field.Path));
+                    if (string.IsNullOrWhiteSpace(value) && field.Column != null) value = RuleValues.ToText(rules.Resolve("case." + field.Column));
+                    AddText(field.Kind == "email" ? request.RecipientEmails : request.RecipientPhones, value);
+                }
+            }
+
+            var service = Model.Name;
+            var label = request.ActionName;
+            foreach (var lang in new[] { "en", "ar" })
+            {
+                var serviceName = J.Str(service, lang) ?? J.Str(service, "en") ?? Model.ServiceId;
+                var subject = J.Str(request.Subject, lang) ?? J.Str(request.Subject, "en");
+                var body = J.Str(request.Body, lang) ?? J.Str(request.Body, "en");
+                request.RenderedSubject[lang] = subject != null ? Render(subject) : serviceName + ": " + label;
+                request.RenderedBody[lang] = body != null
+                    ? Render(body)
+                    : lang == "ar"
+                        ? "تم تحديث طلبك (" + serviceName + "). الحالة الحالية: " + (State.Status ?? "") + "."
+                        : "Your request (" + serviceName + ") has been updated. Current status: " + (State.Status ?? "") + ".";
+            }
+        }
+
+        /// <summary>Replaces {{path}} placeholders (form.*, case.*, var.*, step.*, ...) with the case's values.</summary>
+        internal string Render(string template)
+        {
+            if (string.IsNullOrEmpty(template) || template.IndexOf("{{", StringComparison.Ordinal) < 0) return template;
+            var rules = Rules;
+            return System.Text.RegularExpressions.Regex.Replace(template, @"\{\{\s*([A-Za-z0-9_.]+)\s*\}\}",
+                m => RuleValues.ToText(rules.Resolve(m.Groups[1].Value)) ?? "");
+        }
+
+        private static void AddText(List<string> list, string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            value = value.Trim();
+            if (!list.Contains(value, StringComparer.OrdinalIgnoreCase)) list.Add(value);
+        }
+
+        private static void AddGuid(List<string> list, string value)
+        {
+            if (Guid.TryParse(value, out var id) && !list.Contains(id.ToString())) list.Add(id.ToString());
         }
     }
 }
