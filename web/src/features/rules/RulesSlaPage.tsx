@@ -9,6 +9,7 @@ import { AssignmentPanel } from './AssignmentPanel';
 import { NotificationsPanel, PaymentPanel, VisibilityPanel } from './StepPanels';
 import { CalendarsPanel, DelegationPanel, FeesPanel, TemplatesPanel } from './LibraryPanels';
 import { useRules } from './ui';
+import { VariablesPanel } from './VariablesPanel';
 
 const useStyles = makeStyles({
   layout: { display: 'grid', gridTemplateColumns: 'minmax(200px, 260px) 1fr', gap: tokens.spacingHorizontalL, alignItems: 'start' },
@@ -35,7 +36,7 @@ const useStyles = makeStyles({
   stack: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalM },
 });
 
-type View = 'steps' | 'calendars' | 'fees' | 'templates' | 'delegation';
+type View = 'steps' | 'variables' | 'calendars' | 'fees' | 'templates' | 'delegation';
 type StepTab = 'sla' | 'assign' | 'notif' | 'vis' | 'pay';
 
 /** Rules & SLA tab: per-step rules plus the shared calendars, fees, templates and delegation. */
@@ -77,6 +78,7 @@ export function RulesSlaPage() {
       />
       <TabList selectedValue={view} onTabSelect={(_, d) => go({ view: String(d.value) })} aria-label={L('title')}>
         <Tab value="steps">{L('perStep')}</Tab>
+        <Tab value="variables">{L('variables')}</Tab>
         <Tab value="calendars">{L('calendars')}</Tab>
         <Tab value="fees">{L('fees')}</Tab>
         <Tab value="templates">{L('templates')}</Tab>
@@ -134,6 +136,11 @@ export function RulesSlaPage() {
               {stepTab === 'pay' && <PaymentPanel step={step} />}
             </div>
           )}
+        </div>
+      )}
+      {view === 'variables' && (
+        <div className={s.stack}>
+          <VariablesPanel />
         </div>
       )}
       {view === 'calendars' && (

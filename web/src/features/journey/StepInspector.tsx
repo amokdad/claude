@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Checkbox, Field, Input, Select, Switch, Text } from '@fluentui/react-components';
-import { AddRegular, DeleteRegular, FlagRegular } from '@fluentui/react-icons';
+import { Badge, Button, Checkbox, Field, Input, Link, Select, Switch, Text } from '@fluentui/react-components';
+import { AddRegular, DeleteRegular, FlagRegular, OpenRegular } from '@fluentui/react-icons';
 import type { JoinMode, OutcomeStyle, ServiceDefinition, Step, StepType } from '@/generated/serviceDefinition';
 import { t, type Lang } from '@/shared/i18n';
 import { ActionsEditor } from './ActionsEditor';
@@ -34,9 +34,13 @@ interface Props {
   onSelectTransition: (id: string) => void;
   onRenamed: (id: string) => void;
   onDeleted: () => void;
+  /** Opens the case status editor (optionally focused on one status). */
+  onManageStatuses?: (statusId?: string) => void;
+  /** Opens the sub-process list, or one sub-process's flow when an id is given. */
+  onManageSubProcesses?: (openId?: string) => void;
 }
 
-export function StepInspector({ def, step, update, catalog, lang, issues, onSelectTransition, onRenamed, onDeleted }: Props) {
+export function StepInspector({ def, step, update, catalog, lang, issues, onSelectTransition, onRenamed, onDeleted, onManageStatuses, onManageSubProcesses }: Props) {
   const s = useInspectorStyles();
   const patch = (p: Partial<Step>) => update((d) => updateStep(d, step.id, p));
   const [idDraft, setIdDraft] = useState(step.id);
@@ -117,11 +121,21 @@ export function StepInspector({ def, step, update, catalog, lang, issues, onSele
                 className={s.grow}
                 label={L('Case status', 'حالة الطلب', lang)}
                 value={step.status}
-                emptyLabel="—"
+                emptyLabel={(def.journey.statusModel ?? []).length ? '—' : L('No statuses yet', 'لا توجد حالات', lang)}
                 options={(def.journey.statusModel ?? []).map((x) => ({ value: x.id, label: t(x.label, lang) }))}
                 onChange={(v) => patch({ status: v })}
               />
             </div>
+            {onManageStatuses && (
+              <Text size={200} className={s.hint}>
+                {(def.journey.statusModel ?? []).length
+                  ? L('The case status is set when a case enters this step. ', 'تُعيَّن حالة الطلب عند دخول الطلب هذه الخطوة. ', lang)
+                  : L('This service has no case statuses yet. ', 'لا توجد حالات طلب لهذه الخدمة بعد. ', lang)}
+                <Link as="button" data-testid="manage-statuses" onClick={() => onManageStatuses(step.status)}>
+                  {(def.journey.statusModel ?? []).length ? L('Edit statuses', 'تعديل الحالات', lang) : L('Add statuses', 'إضافة حالات', lang)}
+                </Link>
+              </Text>
+            )}
             <div className={s.row}>
               <PickField
                 className={s.grow}
@@ -303,6 +317,18 @@ export function StepInspector({ def, step, update, catalog, lang, issues, onSele
             options={(def.subProcesses ?? []).map((x) => ({ value: x.id, label: t(x.name, lang) }))}
             onChange={(v) => patch({ subProcess: { ...step.subProcess, subProcessId: v, ...(v ? { serviceId: undefined, serviceVersion: undefined } : {}) } })}
           />
+          {onManageSubProcesses && (
+            <div className={s.row}>
+              {step.subProcess?.subProcessId && def.subProcesses?.some((x) => x.id === step.subProcess?.subProcessId) && (
+                <Button size="small" icon={<OpenRegular />} onClick={() => onManageSubProcesses(step.subProcess?.subProcessId)}>
+                  {L('Open its flow', 'افتح مسارها', lang)}
+                </Button>
+              )}
+              <Link as="button" onClick={() => onManageSubProcesses()}>
+                {(def.subProcesses ?? []).length ? L('Manage sub-processes', 'إدارة العمليات الفرعية', lang) : L('Create a sub-process', 'إنشاء عملية فرعية', lang)}
+              </Link>
+            </div>
+          )}
           <div className={s.row}>
             <TextField
               className={s.grow}
