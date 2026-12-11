@@ -21,6 +21,7 @@ import { ClipboardTaskListLtrRegular, CloudArrowUpRegular, HistoryRegular } from
 import type { Lang } from '@/shared/i18n';
 import { api } from '@/api/client';
 import { versionsApi, type VersionInfo } from '@/features/versions/versionsApi';
+import { ChosenSite } from '@/features/settings/ChosenSite';
 import { deployApi, type DeployJob, type Environment, type PlanResponse } from './deployApi';
 import { TARGET_LABEL, canDeploy, describeChange, groupByTarget, kindCounts, visibleChanges } from './planView';
 
@@ -118,6 +119,8 @@ export function DeployPage() {
   const envName = envs.find((e) => e.key === env)?.name ?? env;
   const simulated = (envs.find((e) => e.key === env)?.kind ?? 'simulated') === 'simulated';
   const hasReal = envs.some((e) => e.kind === 'dataverse');
+  const connection = envs.find((e) => e.key === env)?.connection;
+  const hasPortal = definition.journey.steps.some((x) => x.channel === 'portal');
 
   const validate = async () => {
     try {
@@ -259,6 +262,7 @@ export function DeployPage() {
               </MessageBarBody>
             </MessageBar>
           )}
+          {!simulated && connection && hasPortal && <ChosenSite environment={connection} lang={lang} />}
           {busy === 'plan' && <ProgressBar />}
           {!p && busy !== 'plan' && (
             <EmptyState icon={<ClipboardTaskListLtrRegular />} title={L(lang, 'No plan yet', 'لا توجد خطة بعد')}>

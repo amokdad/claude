@@ -126,7 +126,13 @@ public sealed class DataverseEnvironments : IDataverseEnvironments, IDisposable
         if (_store is null) return envs;
         foreach (var s in _store.List())
         {
-            if (envs.ContainsKey(s.Name)) continue;
+            if (envs.TryGetValue(s.Name, out var configured))
+            {
+                // A configured environment keeps its connection; Settings may only choose its Power Pages site.
+                if (s.PowerPagesSiteId is not null && !configured.Options.IsSample)
+                    envs[s.Name] = configured with { Options = configured.Options.WithSite(s.PowerPagesSiteId, s.PowerPagesSiteName) };
+                continue;
+            }
             envs[s.Name] = new Entry(new DataverseEnvironmentOptions
             {
                 DisplayName = s.DisplayName,

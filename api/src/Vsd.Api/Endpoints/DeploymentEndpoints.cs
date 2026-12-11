@@ -11,7 +11,7 @@ public static class DeploymentEndpoints
     public static IEndpointRouteBuilder MapDeploymentEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/environments", async (DeploymentService deployments, CancellationToken ct) =>
-            Results.Ok((await deployments.ListEnvironmentsAsync(ct)).Select(e => new { e.Key, e.Name, e.Kind, e.Url, e.IsProtected })))
+            Results.Ok((await deployments.ListEnvironmentsAsync(ct)).Select(e => new { e.Key, e.Name, e.Kind, e.Url, e.IsProtected, e.Connection })))
             .WithTags("Deploy");
 
         var g = app.MapGroup("/api/services/{key}/versions/{version}").WithTags("Deploy");

@@ -22,9 +22,10 @@ describe('SitePicker', () => {
     const onChanged = vi.fn();
     render(<FluentProvider theme={webLightTheme}><SitePicker env={env} lang="en" onChanged={onChanged} /></FluentProvider>);
 
-    expect(screen.getByText('not chosen')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose site' }));
-    const select = await screen.findByRole('combobox', { name: 'Power Pages site for dev' });
+    // Sites load on their own; with none chosen, Deploy would skip the portal, so say so.
+    expect(await screen.findByText('No site chosen: portal pages and forms are not published.')).toBeInTheDocument();
+    const select = screen.getByRole('combobox', { name: 'Power Pages site for dev' });
+    expect(screen.getByRole('option', { name: 'adv-dev2' })).toBeInTheDocument();
     fireEvent.change(select, { target: { value: 'site-1' } });
 
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
