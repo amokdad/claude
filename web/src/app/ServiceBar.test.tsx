@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { FluentProvider, webLightTheme } from '@fluentui/react-components';
 import { routes } from './routes';
@@ -55,9 +55,10 @@ describe('service bar', () => {
     const { fetchMock, puts } = fakeApi();
     vi.stubGlobal('fetch', fetchMock);
     renderApp();
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.change(screen.getByLabelText(/Name \(English\)/), { target: { value: 'Contact Us' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    // Wait for the New service dialog itself (the guided pages render more around it), then work inside it.
+    const dialog = await screen.findByRole('dialog', { name: 'New service' }, { timeout: 5000 });
+    fireEvent.change(within(dialog).getByLabelText(/Name \(English\)/), { target: { value: 'Contact Us' } });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Create' }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(puts[0].metadata.id).toBe('contactUs');
     expect(localStorage.getItem('vsd.service')).toBe('contactUs');
