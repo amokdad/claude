@@ -30,6 +30,9 @@ import { TABS, type TabDef } from './tabs';
 import { ServiceBar } from './ServiceBar';
 import { useDefinition } from '@/state/DefinitionContext';
 import { useThemeMode } from '@/shared/theme';
+import { AiProvider } from '@/features/ai/AiContext';
+import { AiPanel } from '@/features/ai/AiPanel';
+import { AskAiButton } from '@/features/ai/AskAiButton';
 
 const Settings = bundleIcon(SettingsFilled, SettingsRegular);
 
@@ -213,62 +216,66 @@ export function AppShell() {
   ];
 
   return (
-    <div className={s.root}>
-      <header className={s.header}>
-        <NavLink to="/journey" className={s.brand} aria-label={L('Visual Service Designer', 'مصمم الخدمات')}>
-          <Mark />
-          <Text weight="semibold" size={400} className={s.brandName}>
-            {L('Service Designer', 'مصمم الخدمات')}
-          </Text>
-        </NavLink>
-        <Divider vertical className={s.divider} />
-        <ServiceBar onError={setError} />
-        <div className={s.headerTools}>
-          <Tooltip content={mode === 'dark' ? L('Light theme', 'المظهر الفاتح') : L('Dark theme', 'المظهر الداكن')} relationship="label">
-            <Button appearance="subtle" icon={mode === 'dark' ? <WeatherSunnyRegular /> : <WeatherMoonRegular />} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')} />
-          </Tooltip>
-          <Button appearance="subtle" icon={<LocalLanguageRegular />} onClick={() => setLang(ar ? 'en' : 'ar')} aria-label="Toggle language">
-            {ar ? 'English' : 'العربية'}
-          </Button>
-        </div>
-      </header>
-
-      <aside className={mergeClasses(s.side, collapsed && s.sideCollapsed)}>
-        <nav className={s.nav} aria-label="Designer sections">
-          {groups.map((g) => (
-            <div key={g.id} className={s.nav} role="group" aria-label={ar ? g.ar : g.en}>
-              <div className={mergeClasses(s.group, collapsed && s.groupCollapsed)} aria-hidden="true">
-                {ar ? g.ar : g.en}
-              </div>
-              {TABS.filter((tab) => tab.group === g.id).map((tab) => item({ ...tab, text: ar ? tab.label.ar : tab.label.en }))}
-            </div>
-          ))}
-        </nav>
-        <div className={s.sideFoot}>
-          <nav className={s.nav} aria-label={L('App', 'التطبيق')}>
-            {item({ id: 'settings', icon: <Settings />, activeIcon: <Settings filled />, text: L('Settings', 'الإعدادات') })}
-          </nav>
-          <Button appearance="subtle" className={s.collapse} icon={<CollapseIcon />} onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
-            <span className={collapsed ? s.hidden : undefined}>{collapsed ? L('Expand', 'توسيع') : L('Collapse', 'طي')}</span>
-          </Button>
-        </div>
-      </aside>
-
-      <main className={s.main}>
-        {error && (
-          <MessageBar intent="error">
-            <MessageBarBody>{error}</MessageBarBody>
-          </MessageBar>
-        )}
-        <Outlet />
-        {next && (
-          <div className={s.footer}>
-            <Button appearance="primary" icon={<NextIcon />} iconPosition="after" onClick={() => navigate(`/${next.id}`)}>
-              {ar ? `التالي: ${next.label.ar}` : `Next: ${next.label.en}`}
+    <AiProvider>
+      <div className={s.root}>
+        <header className={s.header}>
+          <NavLink to="/journey" className={s.brand} aria-label={L('Visual Service Designer', 'مصمم الخدمات')}>
+            <Mark />
+            <Text weight="semibold" size={400} className={s.brandName}>
+              {L('Service Designer', 'مصمم الخدمات')}
+            </Text>
+          </NavLink>
+          <Divider vertical className={s.divider} />
+          <ServiceBar onError={setError} />
+          <div className={s.headerTools}>
+            <AskAiButton />
+            <Tooltip content={mode === 'dark' ? L('Light theme', 'المظهر الفاتح') : L('Dark theme', 'المظهر الداكن')} relationship="label">
+              <Button appearance="subtle" icon={mode === 'dark' ? <WeatherSunnyRegular /> : <WeatherMoonRegular />} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')} />
+            </Tooltip>
+            <Button appearance="subtle" icon={<LocalLanguageRegular />} onClick={() => setLang(ar ? 'en' : 'ar')} aria-label="Toggle language">
+              {ar ? 'English' : 'العربية'}
             </Button>
           </div>
-        )}
-      </main>
-    </div>
+        </header>
+
+        <aside className={mergeClasses(s.side, collapsed && s.sideCollapsed)}>
+          <nav className={s.nav} aria-label="Designer sections">
+            {groups.map((g) => (
+              <div key={g.id} className={s.nav} role="group" aria-label={ar ? g.ar : g.en}>
+                <div className={mergeClasses(s.group, collapsed && s.groupCollapsed)} aria-hidden="true">
+                  {ar ? g.ar : g.en}
+                </div>
+                {TABS.filter((tab) => tab.group === g.id).map((tab) => item({ ...tab, text: ar ? tab.label.ar : tab.label.en }))}
+              </div>
+            ))}
+          </nav>
+          <div className={s.sideFoot}>
+            <nav className={s.nav} aria-label={L('App', 'التطبيق')}>
+              {item({ id: 'settings', icon: <Settings />, activeIcon: <Settings filled />, text: L('Settings', 'الإعدادات') })}
+            </nav>
+            <Button appearance="subtle" className={s.collapse} icon={<CollapseIcon />} onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
+              <span className={collapsed ? s.hidden : undefined}>{collapsed ? L('Expand', 'توسيع') : L('Collapse', 'طي')}</span>
+            </Button>
+          </div>
+        </aside>
+
+        <main className={s.main}>
+          {error && (
+            <MessageBar intent="error">
+              <MessageBarBody>{error}</MessageBarBody>
+            </MessageBar>
+          )}
+          <Outlet />
+          {next && (
+            <div className={s.footer}>
+              <Button appearance="primary" icon={<NextIcon />} iconPosition="after" onClick={() => navigate(`/${next.id}`)}>
+                {ar ? `التالي: ${next.label.ar}` : `Next: ${next.label.en}`}
+              </Button>
+            </div>
+          )}
+        </main>
+        <AiPanel />
+      </div>
+    </AiProvider>
   );
 }

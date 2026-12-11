@@ -183,6 +183,9 @@ endpoint (`https://<resource>.openai.azure.com`, an AI Foundry `*.services.ai.az
 The key is encrypted with ASP.NET Core Data Protection in `App_Data/ai-settings.json` and is never sent back to the
 browser. Or configure it on the API (`AzureOpenAI:Endpoint`, `:Deployment`, `:ApiVersion`, `:ApiKey` via user-secrets).
 
+The web side lives in `web/src/features/ai/`: the *Ask AI* header button and side panel (every page), the Settings
+card, and the optional description in the *New service* dialog. Screenshots: `web/docs/ai/`.
+
 How it works (`api/src/Vsd.Ai`): the page sends the current definition, the page name and the request to
 `POST /api/ai/assist`. The API adds the JSON Schema and modelling rules (prompts live only in `AiPrompts.cs`) and asks
 for **structured output**: a summary plus RFC 6902 JSON Patch operations, with `@id` array selectors so edits never

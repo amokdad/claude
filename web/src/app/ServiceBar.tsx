@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Dialog,
+  Textarea,
   DialogActions,
   DialogBody,
   DialogContent,
@@ -23,6 +24,7 @@ import { AddRegular, SaveRegular } from '@fluentui/react-icons';
 import { SaveError, useDefinition } from '@/state/DefinitionContext';
 import { toServiceId } from '@/state/newService';
 import { t } from '@/shared/i18n';
+import { useAi } from '@/features/ai/AiContext';
 
 const useStyles = makeStyles({
   root: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, flex: 1, minWidth: 0 },
@@ -59,6 +61,8 @@ export function ServiceBar({ onError }: { onError: (message: string | undefined)
   const [nameEn, setNameEn] = useState('');
   const [nameAr, setNameAr] = useState('');
   const [code, setCode] = useState('');
+  const [description, setDescription] = useState('');
+  const ai = useAi();
   const [error, setError] = useState<string>();
 
   const online = source === 'api';
@@ -107,6 +111,12 @@ export function ServiceBar({ onError }: { onError: (message: string | undefined)
       setNameAr('');
       setCode('');
       setStatus(L(lang, 'Service created', 'تم إنشاء الخدمة'));
+      if (ai.enabled && description.trim()) {
+        // Draft the whole service with AI: the panel shows a preview to apply or discard.
+        const name = nameAr.trim() ? `${nameEn.trim()} / ${nameAr.trim()}` : nameEn.trim();
+        ai.openPanel({ page: 'new', prompt: `Service: ${name}\n\n${description.trim()}`, autoSendFor: id });
+        setDescription('');
+      }
     } catch (e) {
       setError(e instanceof SaveError || e instanceof Error ? e.message : String(e));
     } finally {
@@ -186,6 +196,28 @@ export function ServiceBar({ onError }: { onError: (message: string | undefined)
               <Field label={L(lang, 'Code', 'الرمز')}>
                 <Input value={code} onChange={(_, d) => setCode(d.value)} placeholder="CONTACT" />
               </Field>
+              {ai.enabled && (
+                <Field
+                  label={L(lang, 'Describe the service (optional, AI drafts it)', 'صف الخدمة (اختياري، يصممها المساعد الذكي)')}
+                  hint={L(
+                    lang,
+                    'Who applies, what they submit, who reviews and approves, fees and time limits. You will preview the draft before applying it.',
+                    'من يتقدم، وما يقدمه، ومن يراجع ويوافق، والرسوم والمدد. ستعاين المسودة قبل تطبيقها.',
+                  )}
+                >
+                  <Textarea
+                    value={description}
+                    onChange={(_, d) => setDescription(d.value)}
+                    rows={4}
+                    resize="vertical"
+                    placeholder={L(
+                      lang,
+                      'Citizens request a building permit on the portal and upload plans. An engineer reviews within 5 working days, a site inspection is optional, the manager approves, then the applicant pays a 500 AED fee.',
+                      'يتقدم المواطنون بطلب رخصة بناء عبر البوابة ويرفعون المخططات. يراجع مهندس الطلب خلال 5 أيام عمل، والتفتيش الميداني اختياري، ويوافق المدير، ثم يدفع مقدم الطلب رسوماً قدرها 500 درهم.',
+                    )}
+                  />
+                </Field>
+              )}
               {error && (
                 <MessageBar intent="error">
                   <MessageBarBody>{error}</MessageBarBody>
