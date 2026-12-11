@@ -44,19 +44,55 @@ the applicant is added to the case as a note starting with `*WEB*`, which the po
 | `PublishVersionPlugin` | Update `vsd_serviceconfig` | PostOperation, **async** | `vsd_status` |
 | `ProcessDueTimersPlugin` | Custom API `vsd_ProcessDueTimers` (in: `InstanceId` string, optional; out: `Processed` int) | Main operation | |
 
-## Scheduling
+## Scheduling and delivery: the runtime cloud flows
 
-Dataverse has no cron for plug-ins. `vsd_ProcessDueTimers` processes up to 50 cases whose `vsd_nexttimerdue` has
-passed. Call it every few minutes from a recurrence trigger (a cloud flow with only a "Perform an unbound action"
-step, or an Azure Function). The trigger holds no logic.
+Dataverse has no cron for plug-ins, and email/SMS must leave the transaction, so every Dataverse deploy also installs
+two solution-aware cloud flows (`api/src/Vsd.Infrastructure/Deployment/Dataverse/DataverseRuntimeFlows.cs`):
 
-## Power Automate
+| Flow | Trigger | What it does |
+|---|---|---|
+| **VSD: process due timers** | Recurrence, every 5 minutes | Calls the custom API `vsd_ProcessDueTimers` (up to 50 due cases per call): SLA warnings and breaches, timer steps, boundary timers, join timeouts |
+| **VSD: send notifications** | Row added to `vsd_actionrequest` with `vsd_type = notify` | Sends the payload's `email` with Office 365 Outlook, POSTs each `sms` number to the SMS gateway, then sets `vsd_status` to `succeeded` (with `vsd_response` = delivered channels and warnings) or `failed` |
 
-Power Automate is used for external integrations only: a flow triggered on create of `vsd_actionrequest` with
-`vsd_type = integration` calls the connector named by `connectorKey`, retries per `vsd_maxattempts` /
-`vsd_backoff`, then writes `vsd_response` and sets `vsd_status`. For `waitForCallback` requests the
-`ActionRequestCallbackPlugin` resumes the waiting automated step. Notifications and documents use the same
-request rows so delivery (email, SMS, portal, Teams) stays outside the transaction.
+Timers therefore fire up to 5 minutes after they are due (proved on Dev: a 3-minute timer step and a 2-minute SLA breach
+fired on the next runs). Fine for SLAs in hours or days; keep timer steps no shorter than that.
+
+They use two connection references, **VSD runtime: Dataverse** (`vsd_runtime_dataverse`) and **VSD runtime: Office 365
+Outlook** (`vsd_runtime_outlook`). A connection is a sign-in only a person can give, so:
+
+- If the environment already has a connection reference for the same connector with a connection, the deploy reuses
+  that connection and turns the flows on.
+- Otherwise the flows are installed **off** and the deploy log says so. Once per environment: make.powerapps.com →
+  Solutions → the service's solution → Connection references → pick or create a connection for each, then deploy again
+  (or turn the flows on). Later deploys keep the choice, update the flow definitions when they change and turn them on.
+
+Notifications send from the mailbox of the Outlook connection. The engine prepares everything (runtime
+`NotificationDelivery`) so the flow holds no logic. Notify `payload`:
+
+```json
+{ "channels": ["email", "sms"], "users": [], "teams": [], "applicant": true, "templateId": "tl-receipt",
+  "email": { "to": "a@x.com;b@y.com", "subject": "Trade License Renewal: Receipt | تجديد ...", "body": "<html>en + ar (rtl)</html>" },
+  "sms":   { "to": ["+9715..."], "text": "...", "webhookUrl": "https://..." },
+  "undelivered": ["portal"], "warnings": ["SMS: set environment variable vsd_smswebhookurl ..."] }
+```
+
+- **Recipients**: `user:`/`role:`/`manager`/`assignee` use the org user's `email`, else the Dataverse user
+  (`dataverseId` → `internalemailaddress`, `mobilephone`); teams expand to their members; `applicant` uses the form fields
+  of type `email` / `phone` (`form.<id>`, then the binding path, then `case.<column>`), else the submitter (contact,
+  then systemuser).
+- **Text**: `notify.subject` / `notify.body` per language with `{{path}}` placeholders (`form.*`, `case.*`, `var.*`,
+  `step.<id>.*`; an empty `form.<id>` falls back to the field's bound column on the case); without them, "<service name>: <action name>" and a status line, in English and Arabic.
+- **SMS is pluggable**: set environment variable `vsd_smswebhookurl` (created by the deploy) to any HTTPS endpoint that
+  accepts `{ "to", "text", "caseId", "actionRequestId" }` (an SMS provider, Azure Communication Services behind a
+  Function, a Logic App). Empty means SMS is reported under `warnings`.
+- `teams` and `portal` channels have no sender yet and are listed under `undelivered`.
+
+## Power Automate for integrations
+
+A flow triggered on create of `vsd_actionrequest` with `vsd_type = integration` calls the connector named by
+`connectorKey`, retries per `vsd_maxattempts` / `vsd_backoff`, then writes `vsd_response` and sets `vsd_status`. For
+`waitForCallback` requests the `ActionRequestCallbackPlugin` resumes the waiting automated step. These flows are
+per-connector and built by the integration team; the deploy does not generate them.
 
 ## Security
 

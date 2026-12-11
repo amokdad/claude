@@ -72,6 +72,20 @@ namespace Vsd.Runtime.Engine.Ports
         public string TemplateId;
         public Dictionary<string, object> Subject;
         public Dictionary<string, object> Body;
+
+        // Resolved by the engine for delivery (the Power Automate notification flow sends what is here).
+        public string ActionName;
+        /// <summary>The case submitter (systemuser or contact id), used when the applicant has no email/phone field.</summary>
+        public string ApplicantRef;
+        /// <summary>Addresses known from the definition (org users' email) and the applicant's form fields.</summary>
+        public List<string> RecipientEmails = new List<string>();
+        public List<string> RecipientPhones = new List<string>();
+        /// <summary>Dataverse systemuser / team ids whose email the gateway looks up (users without an email in the definition).</summary>
+        public List<string> DataverseUserIds = new List<string>();
+        public List<string> DataverseTeamIds = new List<string>();
+        /// <summary>Subject and body with {{path}} placeholders filled in, per language (en, ar).</summary>
+        public Dictionary<string, string> RenderedSubject = new Dictionary<string, string>(StringComparer.Ordinal);
+        public Dictionary<string, string> RenderedBody = new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     public sealed class IntegrationRequest

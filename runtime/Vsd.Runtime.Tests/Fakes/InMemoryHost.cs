@@ -172,6 +172,8 @@ namespace Vsd.Runtime.Tests.Fakes
                     ["premisesChanged"] = premisesChanged,
                     ["activity"] = new Dictionary<string, object> { ["riskLevel"] = risk },
                     ["license"] = new Dictionary<string, object> { ["number"] = "TL-1001", ["status"] = "active", ["vsd_expirydate"] = "2027-01-15T00:00:00Z" },
+                    ["contactEmail"] = "applicant@example.com",
+                    ["mobile"] = "+971501234567",
                 },
                 ["applicant"] = new Dictionary<string, object>
                 {

@@ -36,6 +36,10 @@ public sealed class DataverseDeploymentTarget(
     /// demand (<see cref="RuntimeAssemblyBuilder"/>); without it (tests) an already built one is looked up. Settable for tests.
     /// </summary>
     internal Func<Task<string?>>? RuntimeAssembly { get; init; }
+
+    /// <summary>Timer and notification cloud flows (<see cref="DataverseRuntimeFlows"/>), installed after the engine.</summary>
+    internal bool InstallRuntimeFlows { get; init; } = true;
+
     private IReadOnlyList<DeploymentComponent> _desired = [];
 
     /// <summary>Component kinds the target publishes in <see cref="CompleteAsync"/> rather than one by one.</summary>
@@ -264,6 +268,15 @@ public sealed class DataverseDeploymentTarget(
         await PublishAsync(app, ct);
         await new DataverseRuntimeInstaller(Executor, _solution, Progress).InstallAsync(
             await (RuntimeAssembly?.Invoke() ?? Task.FromResult(DataverseRuntimeInstaller.FindAssembly())), ServiceCases(_desired), ct);
+        if (InstallRuntimeFlows)
+        {
+            // The flows are an add-on to the deployed service: a refusal here is reported, not a failed deploy.
+            try { await new DataverseRuntimeFlows(Executor, _solution, Progress).InstallAsync(ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                await Progress($"Timer and notification flows were not installed: {ex.Message}");
+            }
+        }
         if (Options(environment.Connection) is { PowerPagesSiteId: { } site } o)
             await publisher.PublishSiteAsync(site, o.PowerPagesSiteName, _desired, ct);
         else if (_desired.Any(c => c.Target == "powerpages"))
