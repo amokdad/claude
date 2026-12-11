@@ -16,13 +16,14 @@ public static class RuntimePlatform
     public const string ServiceConfigTable = "vsd_serviceconfig";
     public const string InstanceTable = "vsd_workflowinstance";
     public const string InstanceLookup = "vsd_workflowinstanceid";
+    public const string WorkItemTable = "vsd_workitem";
 
     /// <summary>Largest Dataverse memo column: holds the full definition JSON and engine state.</summary>
     public const int MaxMemo = 1_048_576;
 
     private sealed record Col(string Name, string Type, string En, string Ar, int? MaxLength = null);
 
-    private sealed record Tbl(string Name, string Ownership, string En, string Ar, Col[] Columns);
+    private sealed record Tbl(string Name, string Ownership, string En, string Ar, Col[] Columns, bool QueueEnabled = false);
 
     private static Col S(string name, string en, string ar, int len = 100) => new(name, "String", en, ar, len);
     private static Col M(string name, string en, string ar, int len = MaxMemo) => new(name, "Memo", en, ar, len);
@@ -76,7 +77,11 @@ public static class RuntimePlatform
             S("vsd_decision", "Decision", "القرار", 50),
             M("vsd_comment", "Comment", "تعليق", 4000),
             new("vsd_claim", "Boolean", "Claim", "استلام"),
-        ]),
+            M("vsd_actions", "Available actions (JSON)", "الإجراءات المتاحة (JSON)", 4000),
+            S("vsd_regardingtable", "Request table", "جدول الطلب"),
+            S("vsd_regardingid", "Request", "الطلب"),
+            S("vsd_casenumber", "Request number", "رقم الطلب"),
+        ], QueueEnabled: true),
         new("vsd_auditlog", "OrganizationOwned", "Workflow audit", "سجل تدقيق سير العمل",
         [
             S("vsd_event", "Event", "الحدث"),
@@ -122,6 +127,7 @@ public static class RuntimePlatform
                 ["primaryColumn"] = "vsd_name",
                 ["isPlatform"] = true,
                 ["isAuditEnabled"] = false,
+                ["isQueueEnabled"] = t.QueueEnabled,
             });
             foreach (var c in t.Columns)
             {

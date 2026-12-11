@@ -95,6 +95,7 @@ public static class DataverseMetadataMapper
             IsActivity = false,
             IsAuditEnabled = new BooleanManagedProperty(true),
         };
+        if (Bool(spec, "isQueueEnabled")) entity.IsValidForQueue = new BooleanManagedProperty(true);
         if (change.Action == ChangeAction.Update)
             return [new UpdateEntityRequest { Entity = entity, HasNotes = Bool(spec, "hasNotes"), HasActivities = Bool(spec, "hasActivities"), MergeLabels = true }];
 
@@ -220,7 +221,7 @@ public static class DataverseMetadataMapper
                 {
                     SchemaName = lookup,
                     LogicalName = lookup,
-                    DisplayName = new Label(referenced, English),
+                    DisplayName = spec["lookupDisplayName"] is JsonObject ld ? Localized(ld, referenced) : new Label(referenced, English),
                     RequiredLevel = new AttributeRequiredLevelManagedProperty(AttributeRequiredLevel.None),
                 },
             },

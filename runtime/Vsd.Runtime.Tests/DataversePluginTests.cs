@@ -295,5 +295,54 @@ namespace Vsd.Runtime.Tests
             if (!_org.All(RuntimeSchema.Definition.Table).Any(d => d.GetAttributeValue<string>(RuntimeSchema.Definition.Version) == "1.2.0"))
                 Deploy();
         }
-    }
+    
+        [Fact]
+        public void Inbox_items_carry_their_title_actions_and_request()
+        {
+            _org.Create(new Entity("queue") { ["name"] = "Licensing managers" });
+            Submit();
+            var review = OpenItem("review");
+            Assert.StartsWith("Review", review.GetAttributeValue<string>(RuntimeSchema.WorkItem.Name));
+            Assert.Equal("vsd_licenserenewal", review.GetAttributeValue<string>(RuntimeSchema.WorkItem.RegardingTable));
+            var actions = ((List<object>)JsonValue.Parse(review.GetAttributeValue<string>(RuntimeSchema.WorkItem.Actions))).Cast<Dictionary<string, object>>().ToList();
+            Assert.Equal("claim", (string)actions[0]["type"]);
+            Assert.Contains(actions, a => (string)a["type"] == "outcome" && (string)a["id"] == "returnForInfo" && a["ar"] != null);
+            // Queue work also sits in the Dataverse queue with the team's name until it is claimed.
+            Assert.Contains(_org.Executed, r => r.RequestName == "AddToQueue");
+        }
+
+        [Fact]
+        public void Returned_request_shows_the_comment_on_the_portal_and_the_applicant_resubmits()
+        {
+            var id = Submit();
+            Act(OpenItem("review"), Sara, (RuntimeSchema.WorkItem.Claim, true), (RuntimeSchema.WorkItem.Outcome, "returnForInfo"),
+                (RuntimeSchema.WorkItem.Comment, "Please upload the new tenancy contract."));
+            Assert.Equal("info", Instance(id).GetAttributeValue<string>(RuntimeSchema.Instance.CurrentSteps));
+            var note = Assert.Single(_org.All("annotation"));
+            Assert.Equal("*WEB* Please upload the new tenancy contract.", note.GetAttributeValue<string>("notetext"));
+
+            // The portal's edit form writes the hidden applicant-action column; the plug-in completes the step.
+            var caseId = Guid.Parse(Instance(id).GetAttributeValue<string>(RuntimeSchema.Instance.RegardingId));
+            var update = new Entity("vsd_licenserenewal", caseId) { ["vsd_applicantaction"] = "info:resubmitted|1733900000000" };
+            _org.Update(update);
+            Run(new ApplicantActionPlugin("tradeLicenseRenewal", null), update, Guid.NewGuid());
+            Assert.Equal("review", Instance(id).GetAttributeValue<string>(RuntimeSchema.Instance.CurrentSteps));
+
+            // Not waiting on the applicant any more: a second click is refused with a clear message.
+            var again = new Entity("vsd_licenserenewal", caseId) { ["vsd_applicantaction"] = "resubmitted|2" };
+            var ex = Assert.Throws<InvalidPluginExecutionException>(() => Run(new ApplicantActionPlugin("tradeLicenseRenewal", null), again, Guid.NewGuid()));
+            Assert.Contains("not waiting for you", ex.Message);
+        }
+
+        [Fact]
+        public void Applicant_action_values_parse()
+        {
+            ApplicantActionPlugin.ParseAction("info:resubmitted|123", out var step, out var outcome);
+            Assert.Equal(("info", "resubmitted"), (step, outcome));
+            ApplicantActionPlugin.ParseAction("done", out step, out outcome);
+            Assert.Equal((null, "done"), (step, outcome));
+            ApplicantActionPlugin.ParseAction("viewResult:|9", out step, out outcome);
+            Assert.Equal(("viewResult", null), (step, outcome));
+        }
+}
 }

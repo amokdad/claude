@@ -48,6 +48,13 @@ namespace Vsd.Runtime.Plugins.Dataverse
             public static string Version(string prefix) => prefix + "_serviceversion";
             public static string CurrentStep(string prefix) => prefix + "_currentstepid";
             public static string Status(string prefix) => prefix + "_casestatus";
+            /// <summary>Contact who applied (set by the portal form): the applicant's "My requests" list filters on it.</summary>
+            public static string Applicant(string prefix) => prefix + "_applicantid";
+            /// <summary>
+            /// Written by the portal when the applicant finishes their step ("outcomeId", "stepId:outcomeId", optionally
+            /// followed by "|nonce" so the same answer twice is still a change). ApplicantActionPlugin completes the step.
+            /// </summary>
+            public static string ApplicantAction(string prefix) => prefix + "_applicantaction";
         }
 
         /// <summary>"tradeLicenseRenewal" → "tradelicenserenewal" (same as the compiler's Naming.Slug).</summary>
@@ -122,6 +129,12 @@ namespace Vsd.Runtime.Plugins.Dataverse
             public const string Comment = "vsd_comment";
             public const string Claim = "vsd_claim";
             public const string Owner = "ownerid";
+            /// <summary>What the inbox offers: JSON [{ "type": "outcome"|"decision"|"claim", "id", "en", "ar" }].</summary>
+            public const string Actions = "vsd_actions";
+            /// <summary>The case record the work is about, so the inbox can open it.</summary>
+            public const string RegardingTable = "vsd_regardingtable";
+            public const string RegardingId = "vsd_regardingid";
+            public const string CaseNumber = "vsd_casenumber";
         }
 
         public static class Audit

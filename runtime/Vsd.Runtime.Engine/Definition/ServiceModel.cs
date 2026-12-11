@@ -39,6 +39,8 @@ namespace Vsd.Runtime.Engine.Definition
         public Dictionary<string, object> Name;
         /// <summary>Applicant contact fields found on the forms (type email / phone): field id + bound column.</summary>
         public List<ContactFieldModel> ContactFields = new List<ContactFieldModel>();
+        /// <summary>Request-number column of the case table (same rule as the compiler's ServiceIndex.CaseNumberColumn).</summary>
+        public string CaseNumberColumn;
 
         private Dictionary<string, StepModel> _stepIndex;
 
@@ -81,6 +83,10 @@ namespace Vsd.Runtime.Engine.Definition
             }
             var prefix = J.Str(J.Obj(root, "data"), "publisherPrefix");
             if (!string.IsNullOrWhiteSpace(prefix)) m.Prefix = prefix.Trim().ToLowerInvariant();
+            var caseTable = J.Objs(J.Obj(root, "data"), "tables").FirstOrDefault(t => J.Bool(t, "isCaseTable"));
+            m.CaseNumberColumn = J.Str(caseTable, "primaryColumn")
+                                 ?? J.Objs(caseTable, "columns").Where(c => J.Str(c, "type") == "autoNumber").Select(c => J.Str(c, "logicalName")).FirstOrDefault()
+                                 ?? m.Prefix + "_requestid";
             var order = 0;
             foreach (var s in J.Objs(journey, "steps")) m.Steps.Add(StepModel.FromJson(s));
             foreach (var t in J.Objs(journey, "transitions"))
@@ -289,6 +295,11 @@ namespace Vsd.Runtime.Engine.Definition
         public string ApprovalPolicyId;
         public string SlaPolicyId;
         public List<string> OutcomeIds = new List<string>();
+        /// <summary>Step name { en, ar } (ar may be null).</summary>
+        public string NameEn;
+        public string NameAr;
+        /// <summary>Outcome id -> [en, ar] label, for the back-office inbox and the portal.</summary>
+        public Dictionary<string, string[]> OutcomeLabels = new Dictionary<string, string[]>(StringComparer.Ordinal);
         public HashSet<string> SlaPausingOutcomes = new HashSet<string>(StringComparer.Ordinal);
         public List<ActionInvocation> OnEnter = new List<ActionInvocation>();
         public List<ActionInvocation> OnExit = new List<ActionInvocation>();
@@ -321,9 +332,14 @@ namespace Vsd.Runtime.Engine.Definition
                 OnEnter = ActionInvocation.ListFrom(s, "onEnter"),
                 OnExit = ActionInvocation.ListFrom(s, "onExit"),
             };
+            var name = J.Obj(s, "name");
+            step.NameEn = J.Str(name, "en") ?? step.Id;
+            step.NameAr = J.Str(name, "ar");
             foreach (var o in J.Objs(s, "outcomes"))
             {
                 step.OutcomeIds.Add(J.Str(o, "id"));
+                var label = J.Obj(o, "label");
+                step.OutcomeLabels[J.Str(o, "id")] = new[] { J.Str(label, "en") ?? J.Str(o, "id"), J.Str(label, "ar") };
                 if (J.Bool(o, "pausesSla")) step.SlaPausingOutcomes.Add(J.Str(o, "id"));
             }
             foreach (var t in J.Objs(s, "timers"))

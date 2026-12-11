@@ -38,12 +38,15 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
 
     public sealed record FormField(string Column, string? Label, bool Required = false, bool ReadOnly = false);
 
-    public sealed record FormTab(string Name, string Label, IReadOnlyList<FormField> Fields);
+    /// <summary>An HTML web resource shown at the top of a tab (e.g. the work item action panel).</summary>
+    public sealed record FormWebResource(string Name, Guid Id, string Label, int Rows);
+
+    public sealed record FormTab(string Name, string Label, IReadOnlyList<FormField> Fields, FormWebResource? WebResource = null);
 
     // ---------------- Dataverse main forms ----------------
 
     /// <summary>Main forms for model-driven "form" components and for every portal form.</summary>
-    public async Task PublishFormsAsync(IReadOnlyList<DeploymentComponent> desired, CancellationToken ct)
+    public async Task PublishFormsAsync(IReadOnlyList<DeploymentComponent> desired, CancellationToken ct, IReadOnlyDictionary<string, Guid>? webResources = null)
     {
         foreach (var c in desired.Where(c => c.Target == "modeldriven" && c.Kind == "form" && !c.IsBound))
         {
@@ -53,7 +56,10 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
             var tabs = (c.Spec["tabs"] as JsonArray ?? []).OfType<JsonObject>().Select(t => new FormTab(
                 (string?)t["name"] ?? "general",
                 (string?)t["label"]?["en"] ?? "General",
-                Fields(t["fields"]))).ToList();
+                Fields(t["fields"]),
+                t["webResource"] is JsonObject wr && (string?)wr["name"] is { } wrName && webResources?.GetValueOrDefault(wrName) is { } wrId && wrId != Guid.Empty
+                    ? new FormWebResource(wrName, wrId, (string?)wr["label"]?["en"] ?? "Actions", (int?)wr["rows"] ?? 10)
+                    : null)).ToList();
             await TryAsync($"form {table} \"{name}\"", () => UpsertMainFormAsync(table, name, tabs, ct));
         }
         foreach (var c in desired.Where(c => c.Target == "powerpages" && c.Kind is "basicForm" or "multistepForm"))
@@ -82,7 +88,8 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
             .Select(f => new FormField((string)f["column"]!, (string?)f["label"]?["en"], (bool?)f["required"] ?? false, (bool?)f["readOnly"] ?? false))
             .ToList();
 
-    private sealed record PortalFormInfo(string Name, string Table, string SystemFormName, string Mode, IReadOnlyList<FormTab> Tabs, string Title, bool AllowAnonymous = false);
+    private sealed record PortalFormInfo(string Name, string Table, string SystemFormName, string Mode, IReadOnlyList<FormTab> Tabs, string Title,
+        bool AllowAnonymous = false, string? RecordIdParameter = null, string? AssociatePortalUser = null);
 
     private static PortalFormInfo? PortalForm(DeploymentComponent c)
     {
@@ -94,7 +101,8 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
             ? (c.Spec["steps"] as JsonArray ?? []).OfType<JsonObject>()
                 .Select(s => new FormTab((string?)s["id"] ?? "step", (string?)s["title"]?["en"] ?? "Details", Fields(s["fields"]))).ToList()
             : [new FormTab("general", title, Fields(c.Spec["fields"]))];
-        return new PortalFormInfo(name, table, $"{title} (portal)", (string?)c.Spec["mode"] ?? "Insert", tabs, title, (bool?)c.Spec["allowAnonymous"] == true);
+        return new PortalFormInfo(name, table, $"{title} (portal)", (string?)c.Spec["mode"] ?? "Insert", tabs, title, (bool?)c.Spec["allowAnonymous"] == true,
+            (string?)c.Spec["recordSource"]?["parameter"], (string?)c.Spec["associatePortalUser"]);
     }
 
     /// <summary>Creates or replaces a main form by table + name. Fields are laid out one per row, by tab and section.</summary>
@@ -147,7 +155,7 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
         static XElement Labels(string text) => new("labels", new XElement("label", new XAttribute("description", text), new XAttribute("languagecode", English)));
         static string Id() => $"{{{Guid.NewGuid()}}}";
 
-        var tabElements = tabs.Where(t => t.Fields.Count > 0).Select(t => new XElement("tab",
+        var tabElements = tabs.Where(t => t.Fields.Count > 0 || t.WebResource is not null).Select(t => new XElement("tab",
             new XAttribute("name", t.Name), new XAttribute("id", Id()), new XAttribute("verticallayout", "true"),
             new XAttribute("expanded", "true"), new XAttribute("showlabel", "true"),
             Labels(t.Label),
@@ -157,7 +165,7 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
                     new XAttribute("showbar", "false"), new XAttribute("columns", "1"), new XAttribute("labelwidth", "115"),
                     new XAttribute("celllabelposition", "Left"),
                     Labels(t.Label),
-                    new XElement("rows", t.Fields
+                    new XElement("rows", WebResourceRows(t.WebResource), t.Fields
                         .Where(f => columnTypes.ContainsKey(f.Column))
                         .Select(f => new XElement("row", new XElement("cell",
                             new XAttribute("id", Id()), new XAttribute("showlabel", "true"),
@@ -174,6 +182,29 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
                         new XAttribute("showlabel", "false"), new XAttribute("columns", "1"), Labels("General"), new XElement("rows")))))));
         return new XElement("form", new XElement("tabs", tabElements)).ToString(SaveOptions.DisableFormatting);
     }
+
+    /// <summary>One cell spanning <c>Rows</c> rows with the web resource control, then the empty rows it spans.</summary>
+    private static IEnumerable<XElement> WebResourceRows(FormWebResource? w)
+    {
+        if (w is null) yield break;
+        yield return new XElement("row", new XElement("cell",
+            new XAttribute("id", $"{{{Guid.NewGuid()}}}"), new XAttribute("showlabel", "false"), new XAttribute("rowspan", w.Rows), new XAttribute("colspan", "1"), new XAttribute("auto", "false"),
+            new XElement("labels", new XElement("label", new XAttribute("description", w.Label), new XAttribute("languagecode", English))),
+            new XElement("control",
+                new XAttribute("id", "WebResource_" + new string(w.Name.Where(char.IsLetterOrDigit).ToArray())),
+                new XAttribute("classid", WebResourceControl),
+                new XElement("parameters",
+                    new XElement("Url", w.Name),
+                    new XElement("PassParameters", "true"),
+                    new XElement("Security", "false"),
+                    new XElement("Scrolling", "auto"),
+                    new XElement("Border", "false"),
+                    new XElement("ShowOnMobileClient", "true"),
+                    new XElement("WebResourceId", w.Id.ToString("B").ToUpperInvariant())))));
+        for (var i = 1; i < w.Rows; i++) yield return new XElement("row");
+    }
+
+    private const string WebResourceControl = "{9FDF5F91-88B1-47f4-AD53-C11EFC01A01D}";
 
     // ---------------- Power Pages (enhanced data model) ----------------
 
@@ -242,20 +273,43 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
             await AssociateAsync(id, roleIds, ct);
         }
 
-        // Basic forms (multistep forms are published as one basic form over all their steps for now).
+        // Basic forms (multistep forms are published as one basic form over all their steps for now). A form on a later
+        // step opens the request named by the page's ?id=; a create form links the new request to the signed-in contact
+        // so it shows in "My requests".
+        var formOptions = await EntityFormOptionsAsync(ct);
+        var listPage = pp.Where(c => c.Kind == "webPage" && (string?)c.Spec["template"] == "MyRequests")
+            .Select(c => SitePath((string?)c.Spec["parent"], (string?)c.Spec["partialUrl"])).FirstOrDefault();
         foreach (var f in forms)
         {
-            await UpsertAsync(site, BasicForm, f.Name, null, new JsonObject
+            var success = f.Mode == "Insert"
+                ? "<p>Thank you. Your request was submitted.</p>"
+                : "<p>Thank you. Your request was sent back to the team.</p>";
+            if (listPage is not null && !f.AllowAnonymous)
+                success += $"<p><a href=\"{listPage}\">My requests</a></p>";
+            else if (listPage is not null)
+                success += $"<p>Signed in? Follow it in <a href=\"{listPage}\">My requests</a>.</p>";
+            var content = new JsonObject
             {
                 ["name"] = f.Name,
                 ["entityname"] = f.Table,
                 ["formname"] = f.SystemFormName,
                 ["mode"] = f.Mode switch { "Edit" => 100000001, "ReadOnly" => 100000002, _ => 100000000 },
                 ["entitypermissionsenabled"] = true,
-                ["onsuccess"] = 756150000, // display a success message
-                ["successmessage"] = "<p>Thank you. Your request was submitted.</p>",
+                ["onsuccess"] = formOptions.Option("onsuccess", "message", 756150000), // display a success message
+                ["successmessage"] = success,
                 ["hidecaptcha"] = !f.AllowAnonymous, // anonymous visitors get a captcha
-            }, ct);
+            };
+            if (f.RecordIdParameter is { } parameter)
+            {
+                content["entitysourcetype"] = formOptions.Option("entitysourcetype", "query", 756150000);
+                content["recordidquerystringparametername"] = parameter;
+            }
+            if (f.AssociatePortalUser is { } lookup)
+            {
+                content["associatecurrentportaluser"] = true;
+                content["targetentityportaluserlookupattribute"] = lookup;
+            }
+            await UpsertAsync(site, BasicForm, f.Name, null, content, ct);
         }
 
         // Pages: one per portal step that has a form, under Home, cloned from the site's own Home page records.
@@ -272,22 +326,33 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
         }
         else
         {
-            foreach (var page in pp.Where(c => c.Kind == "webPage" && c.Spec["form"] is not null))
+            var entitySets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            async Task<string> EntitySet(string table)
             {
-                var formKey = ((string?)page.Spec["form"])!.Split(':', 2).Last();
-                var form = forms.FirstOrDefault(f => f.Name == formKey);
-                if (form is null) continue;
-                var title = (string?)page.Spec["title"]?["en"] ?? page.DisplayName;
-                var partial = (string?)page.Spec["partialUrl"] ?? formKey;
-                // Step pages sit directly under Home with a service-specific URL, e.g. /contact-us-submit. The prefix is
-                // the whole service URL (the page's parent), so two services starting with the same word never share a page.
-                var url = $"{ServiceUrl(page, form.Name)}-{partial}";
+                if (!entitySets.TryGetValue(table, out var set))
+                {
+                    try
+                    {
+                        var md = ((RetrieveEntityResponse)await executor.ExecuteAsync(new RetrieveEntityRequest { LogicalName = table, EntityFilters = Microsoft.Xrm.Sdk.Metadata.EntityFilters.Entity }, ct)).EntityMetadata;
+                        set = md.EntitySetName ?? table + "s";
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested)
+                    {
+                        set = table + "s";
+                    }
+                    entitySets[table] = set;
+                }
+                return set;
+            }
+
+            async Task Page(DeploymentComponent page, string url, string title, string copy, bool isPublic, string what)
+            {
                 var rootContent = (homeRoot.Content?.DeepClone() as JsonObject) ?? [];
                 rootContent["isroot"] = true;
                 rootContent["parentpageid"] = homeRoot.Id.ToString();
                 rootContent["partialurl"] = url;
                 rootContent["title"] = title;
-                rootContent["hiddenfromsitemap"] = false;
+                rootContent["hiddenfromsitemap"] = (string?)page.Spec["template"] == "RequestDetails";
                 rootContent["displayorder"] = 50;
                 rootContent.Remove("rootwebpageid");
                 rootContent["copy"] = "";
@@ -303,17 +368,66 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
                     c["partialurl"] = url;
                     c["title"] = title;
                     c["summary"] = "";
-                    c["hiddenfromsitemap"] = false;
-                    c["copy"] = $"<div class=\"container\"><h2>{SecurityElement.Escape(title)}</h2>{{% entityform name: '{form.Name}' %}}</div>";
+                    c["hiddenfromsitemap"] = rootContent["hiddenfromsitemap"]?.DeepClone();
+                    c["copy"] = copy;
                     if (published is { } pub2) c["publishingstateid"] = pub2.ToString();
                     await UpsertAsync(site, WebPage, title, language, c, ct,
                         match: p => (bool?)p["isroot"] == false && (string?)p["rootwebpageid"] == rootId.ToString());
                 }
-                var isPublic = form.AllowAnonymous && Role(AnonymousUsers) is not null;
                 await RestrictToSignedInAsync(site, url, rootId, isPublic ? null : Role(AuthenticatedUsers), ct);
                 await log(isPublic
-                    ? $"Page /{url} on the portal shows form '{form.Name}' to everyone, signed in or not"
-                    : $"Page /{url} on the portal shows form '{form.Name}' to signed-in users (others are sent to sign in)");
+                    ? $"Page /{url} on the portal shows {what} to everyone, signed in or not"
+                    : $"Page /{url} on the portal shows {what} to signed-in users (others are sent to sign in)");
+            }
+
+            PortalTemplates.Dashboard? Dashboard(DeploymentComponent page, string entitySet)
+            {
+                var list = pp.FirstOrDefault(c => c.Kind == "webPage" && (string?)c.Spec["template"] == "MyRequests");
+                var details = pp.FirstOrDefault(c => c.Kind == "webPage" && (string?)c.Spec["template"] == "RequestDetails");
+                if (list is null || details is null) return null;
+                return PortalTemplates.ReadDashboard(page.Spec["dashboard"] ?? list.Spec["dashboard"], entitySet, SitePath,
+                    SitePath((string?)list.Spec["parent"], (string?)list.Spec["partialUrl"]),
+                    SitePath((string?)details.Spec["parent"], (string?)details.Spec["partialUrl"]));
+            }
+
+            // Applicant dashboard pages: "My requests" and the read-only request page (Liquid; no form).
+            var dashboardTable = pp.Where(c => c.Kind == "webPage" && c.Spec["dashboard"] is not null)
+                .Select(c => (string?)c.Spec["dashboard"]?["caseTable"]).FirstOrDefault(t => t is not null);
+            var dashboardSet = dashboardTable is null ? null : await EntitySet(dashboardTable);
+            foreach (var page in pp.Where(c => c.Kind == "webPage" && (string?)c.Spec["template"] is "MyRequests" or "RequestDetails"))
+            {
+                if (dashboardSet is null || Dashboard(page, dashboardSet) is not { } d) continue;
+                var title = (string?)page.Spec["title"]?["en"] ?? page.DisplayName;
+                var url = SitePath((string?)page.Spec["parent"], (string?)page.Spec["partialUrl"]).TrimStart('/');
+                var copy = (string?)page.Spec["template"] == "MyRequests"
+                    ? PortalTemplates.MyRequests(d)
+                    : PortalTemplates.RequestDetails(d, (page.Spec["fields"] as JsonArray ?? []).OfType<JsonObject>().Select(f => new PortalTemplates.Field(
+                        (string?)f["column"] ?? "", (string?)f["label"]?["en"] ?? (string?)f["column"] ?? "",
+                        (string?)f["label"]?["ar"] ?? (string?)f["label"]?["en"] ?? (string?)f["column"] ?? "", (string?)f["type"] ?? "Text"))
+                        .Where(f => f.Column.Length > 0).ToList());
+                await Page(page, url, title, copy, isPublic: false, (string?)page.Spec["template"] == "MyRequests" ? "the applicant's requests" : "one request (read-only)");
+            }
+
+            foreach (var page in pp.Where(c => c.Kind == "webPage" && c.Spec["form"] is not null))
+            {
+                var formKey = ((string?)page.Spec["form"])!.Split(':', 2).Last();
+                var form = forms.FirstOrDefault(f => f.Name == formKey);
+                if (form is null) continue;
+                var title = (string?)page.Spec["title"]?["en"] ?? page.DisplayName;
+                var partial = (string?)page.Spec["partialUrl"] ?? formKey;
+                // Step pages sit directly under Home with a service-specific URL, e.g. /contact-us-submit. The prefix is
+                // the whole service URL (the page's parent), so two services starting with the same word never share a page.
+                var url = $"{ServiceUrl(page, form.Name)}-{partial}";
+                var copy = $"<div class=\"container\"><h2>{SecurityElement.Escape(title)}</h2>{{% entityform name: '{form.Name}' %}}</div>";
+                if ((bool?)page.Spec["returnsToRequest"] == true && dashboardSet is not null && Dashboard(page, dashboardSet) is { } d)
+                {
+                    var outcomes = (page.Spec["outcomes"] as JsonArray ?? []).OfType<JsonObject>().Select(o => new PortalTemplates.Outcome(
+                        (string?)o["id"] ?? "", (string?)o["label"]?["en"] ?? (string?)o["id"] ?? "",
+                        (string?)o["label"]?["ar"] ?? (string?)o["label"]?["en"] ?? (string?)o["id"] ?? "")).Where(o => o.Id.Length > 0).ToList();
+                    copy += PortalTemplates.StepActions(d, (string?)page.Spec["stepId"] ?? "", form.Mode, outcomes);
+                }
+                var isPublic = form.AllowAnonymous && Role(AnonymousUsers) is not null;
+                await Page(page, url, title, copy, isPublic, $"form '{form.Name}'");
             }
         }
 
@@ -363,6 +477,51 @@ public sealed class DataversePortalPublisher(IDataverseRequestExecutor executor,
             ["description"] = "Generated by Visual Service Designer",
         }, ct);
         await AssociateAsync(id, [role], ct);
+    }
+
+    /// <summary>"/contact-request/" + "my-requests" (or "/contact-request/view-result/") -> "/contact-request-my-requests": pages sit under Home.</summary>
+    internal static string SitePath(string? parent, string? partial)
+    {
+        var p = (parent ?? "").Trim('/');
+        var x = (partial ?? "").Trim('/');
+        return "/" + (p.Length == 0 ? x : x.Length == 0 ? p : $"{p}-{x}");
+    }
+
+    /// <summary>A generator page path ("/contact-request/view-result/") as the site URL.</summary>
+    internal static string? SitePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var parts = path.Trim('/').Split('/', 2);
+        return SitePath(parts[0], parts.Length > 1 ? parts[1] : null);
+    }
+
+    /// <summary>Option values of the basic form table (mspp_entityform), read once by label so they match the environment.</summary>
+    internal sealed class FormOptions(Dictionary<string, List<(int Value, string Label)>> options)
+    {
+        public int Option(string column, string labelContains, int fallback) =>
+            options.TryGetValue(column, out var list) && list.FirstOrDefault(o => o.Label.Contains(labelContains, StringComparison.OrdinalIgnoreCase)) is { Label: not null } hit
+                ? hit.Value
+                : fallback;
+    }
+
+    private async Task<FormOptions> EntityFormOptionsAsync(CancellationToken ct)
+    {
+        var map = new Dictionary<string, List<(int, string)>>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var res = (RetrieveEntityResponse)await executor.ExecuteAsync(new RetrieveEntityRequest { LogicalName = "mspp_entityform", EntityFilters = Microsoft.Xrm.Sdk.Metadata.EntityFilters.Attributes }, ct);
+            foreach (var a in (res.EntityMetadata.Attributes ?? []).OfType<Microsoft.Xrm.Sdk.Metadata.PicklistAttributeMetadata>())
+            {
+                var name = a.LogicalName.StartsWith("mspp_", StringComparison.Ordinal) ? a.LogicalName[5..] : a.LogicalName;
+                map[name] = (a.OptionSet?.Options ?? []).Where(o => o.Value is not null)
+                    .Select(o => (o.Value!.Value, o.Label?.UserLocalizedLabel?.Label ?? o.Label?.LocalizedLabels.FirstOrDefault()?.Label ?? "")).ToList();
+            }
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // older sites: the documented defaults below
+        }
+        return new FormOptions(map);
     }
 
     /// <summary>The service's URL segment: the step page's parent (e.g. "/contact-us/"), else the (service-prefixed) form name.</summary>

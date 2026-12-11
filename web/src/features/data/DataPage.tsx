@@ -26,6 +26,7 @@ import { PageHeader } from '@/shared/PageHeader';
 import { t, type Lang } from '@/shared/i18n';
 import { EnvironmentBar } from './EnvironmentBar';
 import { StatusMappingCard } from './StatusMappingCard';
+import { ChoiceSetsCard } from './ChoiceSetsCard';
 import { DriftCard } from './DriftCard';
 import { dataverseStore, useDataverse } from './useDataverse';
 import {
@@ -308,6 +309,8 @@ export function DataPage() {
           )}
 
           <StatusMappingCard catalog={dv.catalog} />
+
+          <ChoiceSetsCard />
 
           <DriftCard
             report={dv.drift}

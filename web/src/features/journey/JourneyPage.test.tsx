@@ -153,3 +153,51 @@ describe('StepInspector', () => {
     expect(latest.journey.transitions.some((t) => t.from === 'info' || t.to === 'info')).toBe(false);
   });
 });
+
+describe('Case statuses and sub-processes from the journey', () => {
+  const noStatuses = () => {
+    const d = structuredClone(bundledSample) as ServiceDefinition;
+    delete d.journey.statusModel;
+    for (const s of d.journey.steps) delete s.status;
+    delete d.sla;
+    delete d.data!.statusMappings;
+    return d;
+  };
+
+  it('opens the status editor from an empty Case status and adds statuses', () => {
+    wrap(<JourneyPage />, noStatuses());
+    expect(screen.getByRole('combobox', { name: 'Case status' })).toHaveTextContent('No statuses yet');
+    fireEvent.click(screen.getByTestId('manage-statuses'));
+    const panel = screen.getByTestId('status-panel');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Use a starter set' }));
+    expect(latest.journey.statusModel!.map((x) => x.id)).toEqual(['submitted', 'underReview', 'infoRequested', 'completed', 'rejected']);
+    fireEvent.click(within(panel).getAllByRole('button', { name: 'Add status' })[0]);
+    const editor = screen.getByTestId('status-editor');
+    fireEvent.change(within(editor).getByRole('textbox', { name: 'Label (AR)' }), { target: { value: 'مؤرشف' } });
+    fireEvent.click(within(editor).getByRole('switch', { name: /visible to applicant/i }));
+    expect(latest.journey.statusModel!.at(-1)).toMatchObject({ id: 'newStatus', label: { en: 'New status', ar: 'مؤرشف' }, visibleToApplicant: false });
+    fireEvent.click(within(panel).getAllByRole('button', { name: 'Move up' }).at(-1)!);
+    expect(latest.journey.statusModel!.at(-2)!.id).toBe('newStatus');
+  });
+
+  it('warns when the service has no statuses', () => {
+    wrap(<JourneyPage />, noStatuses());
+    expect(screen.getByText(/Add them under Statuses/)).toBeInTheDocument();
+  });
+
+  it('creates a sub-process and edits its flow on the canvas', () => {
+    wrap(<JourneyPage />);
+    fireEvent.click(screen.getByTestId('open-subprocesses'));
+    fireEvent.click(within(screen.getByTestId('subprocess-panel')).getAllByRole('button', { name: 'Add sub-process' })[0]);
+    expect(latest.subProcesses!.at(-1)!.id).toBe('newSubProcess');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit flow' }));
+    expect(screen.getByTestId('scope-bar')).toHaveTextContent('New sub-process');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sub-process: New sub-process');
+    fireEvent.click(screen.getByRole('button', { name: /add step/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Task' }));
+    expect(latest.subProcesses!.at(-1)!.journey.steps.map((s) => s.type)).toContain('task');
+    expect(latest.journey.steps).toEqual(bundledSample.journey.steps);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to main journey' }));
+    expect(screen.queryByTestId('scope-bar')).not.toBeInTheDocument();
+  });
+});

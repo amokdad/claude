@@ -166,6 +166,7 @@ public class DataverseTargetTests
         public FakeEnvironment()
         {
             _rows.Add(new Entity("publisher", Guid.NewGuid()) { ["customizationprefix"] = "vsd" });
+            _rows.Add(new Entity("businessunit", Guid.NewGuid()) { ["name"] = "root" });
             var home = Guid.NewGuid();
             Component(home, "Home", 2, new System.Text.Json.Nodes.JsonObject { ["isroot"] = true, ["partialurl"] = "/", ["title"] = "Home" });
             Component(Guid.NewGuid(), "Home", 2, new System.Text.Json.Nodes.JsonObject { ["isroot"] = false, ["partialurl"] = "/", ["rootwebpageid"] = home.ToString() }, Guid.NewGuid());
@@ -409,13 +410,80 @@ public class DataverseTargetTests
 
         var (env, log) = await DeployAsync(desired);
 
-        var permission = env.Components(18)["vsd_licenserenewal - portal create"];
+        var permission = env.Components(18)["tradeLicenseRenewal - submit"];
         var roles = permission["adx_entitypermission_webrole"]!.AsArray().Select(r => (string?)r).ToList();
         Assert.Contains(FakeEnvironment.AnonymousRole.ToString(), roles);
         Assert.Contains(FakeEnvironment.AuthenticatedRole.ToString(), roles);
         Assert.Contains(log, l => l.Contains("to everyone, signed in or not", StringComparison.Ordinal));
         Assert.DoesNotContain(env.Components(10).Keys, k => k.Contains("renewal-application", StringComparison.Ordinal) || k.Contains("submit", StringComparison.Ordinal));
         Assert.False((bool?)env.Components(15)[(string)form.Spec["name"]!]["hidecaptcha"]);
+    }
+
+    [Fact]
+    public async Task Applicants_get_my_requests_a_read_only_request_page_and_can_resubmit()
+    {
+        var desired = Components();
+        var (env, log) = await DeployAsync(desired);
+
+        var pages = env.Components(2);
+        var mine = (string?)pages["My requests"]["copy"];
+        Assert.Contains("{% fetchxml vsdMine %}", mine);
+        Assert.Contains("<condition attribute=\"vsd_applicantid\" operator=\"eq\" value=\"{{ user.id }}\" />", mine);
+        Assert.Contains("/trade-license-renewal-request?id={{ r.id }}", mine);
+        Assert.Contains("/trade-license-renewal-info?id=", mine); // "Request info" waits for the applicant
+
+        var details = (string?)pages["Request details"]["copy"];
+        Assert.Contains("entities['vsd_licenserenewal'][vsdId]", details);
+        Assert.Contains("vsdReq.vsd_renewalperiod.label", details); // choices show their label
+        Assert.Contains("'/_api/annotations'", details);            // comments and attachments
+        Assert.DoesNotContain("{{{", details);
+        Assert.True((bool?)pages["Request details"]["hiddenfromsitemap"]);
+
+        var info = (string?)pages["Request info"]["copy"];
+        Assert.Contains("{% entityform name: 'trade-license-renewal-additional-info' %}", info);
+        Assert.Contains("getElementById('vsd_applicantaction')", info);
+        Assert.Contains("var step = 'info';", info);
+
+        var forms = env.Components(15);
+        Assert.Equal("id", (string?)forms["trade-license-renewal-additional-info"]["recordidquerystringparametername"]);
+        Assert.Equal(100000001, (int?)forms["trade-license-renewal-additional-info"]["mode"]); // edit the existing request
+        Assert.True((bool?)forms["trade-license-renewal-renewal-application"]["associatecurrentportaluser"]);
+        Assert.Equal("vsd_applicantid", (string?)forms["trade-license-renewal-renewal-application"]["targetentityportaluserlookupattribute"]);
+        Assert.Contains("/trade-license-renewal-my-requests", (string?)forms["trade-license-renewal-renewal-application"]["successmessage"]);
+        Assert.Contains(log, l => l.Contains("/trade-license-renewal-my-requests on the portal shows the applicant's requests", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Back_office_gets_the_inbox_form_with_its_action_panel_teams_and_queues()
+    {
+        var (env, log) = await DeployAsync(Components());
+
+        var resource = Assert.Single(env.Rows("webresource"));
+        Assert.Equal("vsd_/workitem/actions.html", resource.GetAttributeValue<string>("name"));
+        var html = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(resource.GetAttributeValue<string>("content")));
+        Assert.Contains("vsd_workitems(", html);
+        var form = env.Rows("systemform").Single(f => f.GetAttributeValue<string>("objecttypecode") == "vsd_workitem");
+        Assert.Contains("<Url>vsd_/workitem/actions.html</Url>", form.GetAttributeValue<string>("formxml"));
+        Assert.Contains(resource.Id.ToString("B").ToUpperInvariant(), form.GetAttributeValue<string>("formxml"));
+        Assert.Contains(env.Rows("savedquery"), v => v.GetAttributeValue<string>("name") == "My work items");
+
+        Assert.Contains(env.Rows("team"), t => t.GetAttributeValue<string>("name") == "Inspectors");
+        Assert.Contains(env.Rows("queue"), q => q.GetAttributeValue<string>("name") == "Inspectors");
+        Assert.Contains(log, l => l.StartsWith("WARNING: team \"Licensing managers\" is bound", StringComparison.Ordinal));
+        Assert.Contains(env.Sent, r => r is UpdateEntityRequest u && u.Entity.LogicalName == "vsd_workitem" && u.Entity.IsValidForQueue?.Value == true);
+    }
+
+    [Fact]
+    public async Task Missing_signing_key_is_created_and_a_strong_name_key_pair_is_valid()
+    {
+        var key = RuntimeAssemblyBuilder.CreateKeyPair();
+        Assert.True(key.Length > 1000);
+        Assert.Equal(0x07, key[0]); // PRIVATEKEYBLOB, as sn -k writes
+        Assert.Null(RuntimeAssemblyBuilder.FindRepositoryRoot(Path.GetTempPath()));
+        Assert.NotNull(RuntimeAssemblyBuilder.FindRepositoryRoot()); // tests run inside the checkout
+        Assert.False(RuntimeAssemblyBuilder.IsSigned(typeof(DataverseTargetTests).Assembly.Location));
+        Assert.True(RuntimeAssemblyBuilder.IsSigned(typeof(object).Assembly.Location));
+        await Task.CompletedTask;
     }
 
     [Fact]
@@ -466,8 +534,9 @@ public class DataverseTargetTests
         Assert.Single(env.Rows("pluginassembly"));
         Assert.Equal(DataverseRuntimeInstaller.PluginTypes.Count, env.Rows("plugintype").Count());
         var steps = env.Rows("sdkmessageprocessingstep").ToList();
-        Assert.Equal(5, steps.Count);
-        var caseStep = steps.Single(s => s.GetAttributeValue<string>("configuration") == "contactRequest");
+        Assert.Equal(6, steps.Count);
+        Assert.Equal("vsd_applicantaction", steps.Single(s => s.GetAttributeValue<string>("name") == "VSD: contactRequest applicant action").GetAttributeValue<string>("filteringattributes"));
+        var caseStep = steps.Single(s => s.GetAttributeValue<string>("name") == "VSD: new contactRequest case");
         Assert.Equal(40, caseStep.GetAttributeValue<OptionSetValue>("stage").Value);
         Assert.Equal("vsd_outcome,vsd_decision,vsd_claim", steps.Single(s => s.GetAttributeValue<string>("name") == "VSD: work item action").GetAttributeValue<string>("filteringattributes"));
         Assert.Single(env.Rows("customapi"));
@@ -569,7 +638,7 @@ public class DataverseTargetTests
         var installer = new DataverseRuntimeInstaller(env, null, m => { log.Add(m); return Task.CompletedTask; });
         await installer.InstallAsync(null, [], default);
         await installer.InstallAsync(typeof(DataverseTargetTests).Assembly.Location, [], default); // the test assembly isn't signed
-        Assert.Equal(2, log.Count(l => l.StartsWith("Workflow engine not installed", StringComparison.Ordinal)));
+        Assert.Equal(2, log.Count(l => l.StartsWith("WARNING: workflow engine not installed", StringComparison.Ordinal)));
         Assert.DoesNotContain(env.Sent, r => r is CreateRequest);
     }
 
@@ -615,9 +684,10 @@ public class DataverseTargetTests
     {
         var tables = DataverseDeploymentTarget.PublishTables(Components());
         Assert.Contains("vsd_licenserenewal", tables);
-        Assert.DoesNotContain(tables, t => t.StartsWith("vsd_serviceconfig", StringComparison.Ordinal) || t == "vsd_workitem");
+        Assert.DoesNotContain(tables, t => t.StartsWith("vsd_serviceconfig", StringComparison.Ordinal) || t == "vsd_workflowinstance");
+        Assert.Contains("vsd_workitem", tables); // the staff inbox form is on it
         var id = Guid.Parse("11111111-1111-1111-1111-111111111111");
-        Assert.Equal("<importexportxml><entities><entity>a</entity><entity>b</entity></entities><sitemaps><sitemap>{11111111-1111-1111-1111-111111111111}</sitemap></sitemaps><appmodules /></importexportxml>",
+        Assert.Equal("<importexportxml><entities><entity>a</entity><entity>b</entity></entities><webresources /><sitemaps><sitemap>{11111111-1111-1111-1111-111111111111}</sitemap></sitemaps><appmodules /></importexportxml>",
             DataverseAppPublisher.PublishXml(["a", "b"], [id], []));
     }
 

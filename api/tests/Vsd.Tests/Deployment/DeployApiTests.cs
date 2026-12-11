@@ -58,12 +58,14 @@ public class DeployApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var summary = plan.GetProperty("plan").GetProperty("summary");
         Assert.True(summary.GetProperty("create").GetInt32() > 20);
         Assert.Equal(0, summary.GetProperty("blocking").GetInt32());
+        Assert.Contains(plan.GetProperty("plan").GetProperty("warnings").EnumerateArray(), w => w.GetProperty("code").GetString() == "simulatedEnvironment");
 
-        var job = await DeployAndWait(key, "1.2.0", new { environment = "dev", planJobId = plan.GetProperty("jobId").GetGuid() });
+        var job = await DeployAndWait(key, "1.2.0", new { environment = "dev", acknowledgeWarnings = true, planJobId = plan.GetProperty("jobId").GetGuid() });
         Assert.Equal("succeeded", job.GetProperty("status").GetString());
         var logs = job.GetProperty("logs").EnumerateArray().Select(l => l.GetProperty("message").GetString()!).ToList();
         Assert.Contains(logs, l => l.StartsWith("Created sitemap vsd_plandeploy")); // service-specific; shared tables may exist from other tests
         Assert.Contains(logs, l => l.StartsWith("Deployed to Dev"));
+        Assert.Contains(logs, l => l.StartsWith("SIMULATION:"));
 
         var again = await Plan(key, "1.2.0", "dev");
         Assert.False(again.GetProperty("plan").GetProperty("summary").GetProperty("hasChanges").GetBoolean());
@@ -79,7 +81,7 @@ public class DeployApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     public async Task Background_deploy_completes_and_can_be_polled()
     {
         var key = await NewServiceAsync("bgDeploy");
-        var res = await _http.PostAsJsonAsync($"/api/services/{key}/versions/1.2.0/deploy", new { environment = "dev" });
+        var res = await _http.PostAsJsonAsync($"/api/services/{key}/versions/1.2.0/deploy", new { environment = "dev", acknowledgeWarnings = true });
         Assert.Equal(HttpStatusCode.Accepted, res.StatusCode);
         var id = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
 
@@ -104,7 +106,7 @@ public class DeployApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         Assert.Equal(HttpStatusCode.OK, (await SetStatus(key, "1.2.0", "InReview")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SetStatus(key, "1.2.0", "Approved")).StatusCode);
-        var job = await DeployAndWait(key, "1.2.0", new { environment = "test" });
+        var job = await DeployAndWait(key, "1.2.0", new { environment = "test", acknowledgeWarnings = true });
         Assert.Equal("succeeded", job.GetProperty("status").GetString());
     }
 
@@ -127,7 +129,7 @@ public class DeployApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var put = await _http.PutAsync($"/api/services/{key}/versions/1.2.0", new StringContent(def, Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.Conflict, put.StatusCode);
 
-        await DeployAndWait(key, "1.2.0", new { environment = "dev" });
+        await DeployAndWait(key, "1.2.0", new { environment = "dev", acknowledgeWarnings = true });
 
         // New draft from the published version.
         var draftRes = await _http.PostAsJsonAsync($"/api/services/{key}/versions/1.2.0/drafts", new { });
@@ -157,7 +159,7 @@ public class DeployApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     public async Task Drift_in_environment_needs_acknowledgement()
     {
         var key = await NewServiceAsync("drift");
-        await DeployAndWait(key, "1.2.0", new { environment = "dev" });
+        await DeployAndWait(key, "1.2.0", new { environment = "dev", acknowledgeWarnings = true });
 
         // Someone edits a column in Dev by hand.
         using (var scope = factory.Services.CreateScope())
@@ -188,9 +190,9 @@ public class DeployApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
     {
         var key = await NewServiceAsync("stalePlan");
         var plan = await Plan(key, "1.2.0", "dev");
-        await DeployAndWait(key, "1.2.0", new { environment = "dev" });
+        await DeployAndWait(key, "1.2.0", new { environment = "dev", acknowledgeWarnings = true });
         var res = await _http.PostAsJsonAsync($"/api/services/{key}/versions/1.2.0/deploy?wait=true",
-            new { environment = "dev", planJobId = plan.GetProperty("jobId").GetGuid() });
+            new { environment = "dev", acknowledgeWarnings = true, planJobId = plan.GetProperty("jobId").GetGuid() });
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
     }
 

@@ -14,6 +14,12 @@ public sealed class PowerPagesGenerator : ComponentGenerator
 {
     public override string Target => "powerpages";
 
+    /// <summary>Built-in web role every signed-in portal user has.</summary>
+    public const string AuthenticatedUsers = "Authenticated Users";
+
+    /// <summary>Built-in web role of visitors who are not signed in.</summary>
+    public const string AnonymousUsers = "Anonymous Users";
+
     /// <summary>Dataverse values of adx_entitypermission scope.</summary>
     public static int ScopeValue(PermissionScope scope) => scope switch
     {
@@ -65,19 +71,6 @@ public sealed class PowerPagesGenerator : ComponentGenerator
             }, deps.ToArray());
         }
 
-        // Every portal form needs create/write access to its table.
-        foreach (var f in ix.PortalForms)
-        {
-            var table = f.Table ?? caseTable;
-            var covered = permissions.Any(x => string.Equals(x.tp.Table, table, StringComparison.OrdinalIgnoreCase)
-                && (x.tp.Privileges ?? []).Any(pr => pr is Privilege.Create or Privilege.Write));
-            if (!covered)
-                ctx.Warn("portalFormWithoutPermission", $"forms[{f.Id}]", $"Portal form '{f.Id}' writes to '{table}' but no table permission grants create or write on it.");
-        }
-
-        var siteWebRoles = webRoles.Count > 0 ? webRoles : ["Authenticated Users"];
-        var roleDeps = webRoles.Select(w => $"webRole:{w}").ToArray();
-
         // A public request form (e.g. Contact Us): the journey's only portal step is its start step and it just creates
         // the request, so nobody needs to sign in. Any later portal step means the applicant comes back to the request,
         // so then every portal step requires sign-in.
@@ -88,13 +81,74 @@ public sealed class PowerPagesGenerator : ComponentGenerator
             && pf.Mode is null or FormMode.Create)
             anonymousForms.Add(publicForm);
 
-        // Forms: wizard or multi-section portal forms become multistep forms, others basic forms.
+        // Applicant access when the designer gave none on the case table: submit (global create; a public form lets
+        // anonymous visitors create too), read and update their own requests through the applicant lookup, link their own
+        // contact, and read/add notes (comments and attachments) on their requests.
+        var hasCasePermission = permissions.Any(x => string.Equals(x.tp.Table, caseTable, StringComparison.OrdinalIgnoreCase)
+            && (x.tp.Privileges ?? []).Contains(Privilege.Read));
+        var defaultRoles = webRoles.Count > 0 ? webRoles : [AuthenticatedUsers];
+        if (!hasCasePermission && ix.HasPortal)
+        {
+            void Permission(string name, string table, PermissionScope scope, string[] privileges, string? relationship, string? parent, IReadOnlyList<string> roles)
+            {
+                var deps = roles.Where(r => webRoles.Contains(r)).Select(r => $"webRole:{r}").ToList();
+                if (parent is not null) deps.Add($"tablePermission:{parent}");
+                ctx.Add("tablePermission", name, name, new
+                {
+                    name,
+                    table,
+                    scope = scope.ToString(),
+                    scopeValue = ScopeValue(scope),
+                    privileges = privileges.Order().ToList(),
+                    relationship,
+                    parentPermission = parent,
+                    webRoles = roles.Order().ToList(),
+                    generated = true,
+                }, deps.ToArray());
+            }
+            var mine = $"{key} - my requests";
+            Permission($"{key} - submit", caseTable, PermissionScope.Global, ["Create", "Append"], null, null,
+                anonymousForms.Count > 0 ? [.. defaultRoles, AnonymousUsers] : defaultRoles);
+            Permission(mine, caseTable, PermissionScope.Contact, ["Read", "Write", "Append", "AppendTo"], ix.ApplicantRelationship, null, defaultRoles);
+            Permission($"{key} - my contact", "contact", PermissionScope.Self, ["Read", "AppendTo"], null, null, defaultRoles);
+            Permission($"{key} - request notes", "annotation", PermissionScope.Parent, ["Read", "Create", "Append"], $"{caseTable}_Annotations", mine, defaultRoles);
+            permissionNames.Add(mine);
+        }
+
+        // Every portal form needs create/write access to its table.
+        foreach (var f in ix.PortalForms)
+        {
+            var table = f.Table ?? caseTable;
+            var covered = permissions.Any(x => string.Equals(x.tp.Table, table, StringComparison.OrdinalIgnoreCase)
+                && (x.tp.Privileges ?? []).Any(pr => pr is Privilege.Create or Privilege.Write));
+            if (!covered && !(string.Equals(table, caseTable, StringComparison.OrdinalIgnoreCase) && !hasCasePermission))
+                ctx.Warn("portalFormWithoutPermission", $"forms[{f.Id}]", $"Portal form '{f.Id}' writes to '{table}' but no table permission grants create or write on it.");
+        }
+
+        var siteWebRoles = webRoles.Count > 0 ? webRoles : ["Authenticated Users"];
+        var roleDeps = webRoles.Select(w => $"webRole:{w}").ToArray();
+
+        // Forms: wizard or multi-section portal forms become multistep forms, others basic forms. A form used by a later
+        // portal step (the applicant comes back to the request) opens the request from the page's ?id= and, when it can
+        // be edited, carries the hidden applicant-action column the page fills in on submit so the workflow moves on.
+        var startStepId = def.Journey?.StartStepId;
+        var laterStepForms = allPortalSteps.Where(s => s.Id != startStepId && s.FormId is not null).Select(s => s.FormId!).ToHashSet(StringComparer.Ordinal);
         var formComponent = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var f in ix.PortalForms)
         {
             var table = f.Table ?? caseTable;
             var name = $"{url}-{Naming.Kebab(f.Id)}";
-            var mode = f.Mode switch { FormMode.ReadOnly => "ReadOnly", FormMode.Edit => "Edit", _ => "Insert" };
+            var onCase = string.Equals(table, caseTable, StringComparison.OrdinalIgnoreCase);
+            var existingRecord = laterStepForms.Contains(f.Id) && onCase;
+            var mode = f.Mode switch
+            {
+                FormMode.ReadOnly => "ReadOnly",
+                FormMode.Edit => "Edit",
+                _ => existingRecord ? "Edit" : "Insert",
+            };
+            var recordSource = existingRecord ? new { type = "QueryString", parameter = "id" } : null;
+            var associatePortalUser = mode == "Insert" && onCase && ix.HasPortal ? ix.ApplicantColumn : null;
+            var hiddenAction = existingRecord && mode == "Edit" ? ix.ApplicantActionColumn : null;
             var sections = (f.Sections ?? []).Select(sec => new
             {
                 id = sec.Id,
@@ -111,8 +165,22 @@ public sealed class PowerPagesGenerator : ComponentGenerator
                     conditional = fl.VisibleWhen is not null || fl.RequiredWhen is not null,
                     accept = fl.File?.Accept,
                     maxSizeMb = fl.File?.MaxSizeMb,
+                    hidden = false,
                 }).ToList(),
             }).ToList();
+            if (hiddenAction is not null && sections.Count > 0)
+                sections[^1].fields.Add(new
+                {
+                    id = "applicantAction",
+                    column = (string?)hiddenAction,
+                    type = nameof(FieldType.Text),
+                    label = (object)new { en = "Applicant action", ar = "إجراء مقدم الطلب" },
+                    required = false,
+                    conditional = false,
+                    accept = (List<string>?)null,
+                    maxSizeMb = (double?)null,
+                    hidden = true,
+                });
 
             if (f.Wizard == true || sections.Count > 1)
             {
@@ -122,6 +190,9 @@ public sealed class PowerPagesGenerator : ComponentGenerator
                     table,
                     title = GeneratorContext.Label(f.Name),
                     mode,
+                    recordSource,
+                    associatePortalUser,
+                    hiddenAction,
                     authenticationRequired = !anonymousForms.Contains(f.Id),
                     allowAnonymous = anonymousForms.Contains(f.Id),
                     startStep = sections.FirstOrDefault()?.id,
@@ -148,6 +219,9 @@ public sealed class PowerPagesGenerator : ComponentGenerator
                     table,
                     title = GeneratorContext.Label(f.Name),
                     mode,
+                    recordSource,
+                    associatePortalUser,
+                    hiddenAction,
                     authenticationRequired = !anonymousForms.Contains(f.Id),
                     allowAnonymous = anonymousForms.Contains(f.Id),
                     fields = sections.SelectMany(s => s.fields).ToList(),
@@ -185,58 +259,74 @@ public sealed class PowerPagesGenerator : ComponentGenerator
                 title = GeneratorContext.Label(s.Name),
                 form = s.FormId is { } f && formComponent.TryGetValue(f, out var fcomp) ? fcomp : null,
                 template = s.Type == StepType.Payment ? "Payment" : "StepForm",
+                returnsToRequest = s.Id != startStepId,
+                outcomes = (s.Outcomes ?? []).Where(o => o.Id is not null).Select(o => new { id = o.Id, label = GeneratorContext.Label(o.Label) }).ToList(),
+                applicantActionColumn = ix.ApplicantActionColumn,
+                detailsPage = $"/{url}/request/",
                 requiresSignIn = !(s.FormId is { } af && anonymousForms.Contains(af)),
                 webRoles = siteWebRoles,
             }, deps.ToArray());
         }
 
-        var listName = $"{url}-my-requests";
+        // Applicant dashboard: "My requests" (the signed-in contact's requests, newest first, with their status and what is
+        // waiting for them) and a read-only request page (everything they submitted, the status, comments and attachments,
+        // and a link to the step when the request is back with them). The publisher renders both with Liquid.
         var statusValues = ix.StatusValues();
         var visibleStatuses = (def.Journey?.StatusModel ?? []).Where(s => s.VisibleToApplicant != false && s.Id is not null && statusValues.ContainsKey(s.Id)).ToList();
-        ctx.Add("list", listName, "My requests", new
+        var hiddenStatuses = (def.Journey?.StatusModel ?? []).Where(s => s.VisibleToApplicant == false && s.Id is not null && statusValues.ContainsKey(s.Id))
+            .Select(s => statusValues[s.Id]).ToList();
+        var stepInfo = ix.OrderedSteps().Where(s => s.Id is not null && s.Type != StepType.End).Select(s => new
         {
-            name = listName,
-            table = caseTable,
-            title = new { en = "My requests", ar = "طلباتي" },
-            columns = new[] { ix.CaseNumberColumn, ix.CaseStatusColumn, "createdon", "modifiedon" },
-            statusFilter = visibleStatuses.Select(s => statusValues[s.Id]).ToList(),
-            detailsPage = $"/{url}/request/",
-            enableTablePermissions = true,
-            pageSize = 10,
-        });
+            id = s.Id,
+            name = GeneratorContext.Label(s.Name),
+            waitsForApplicant = s.Channel == Channel.Portal && s.Id != startStepId,
+            page = s.Channel == Channel.Portal && s.Id != startStepId ? $"/{url}/{Naming.Kebab(s.Id)}/" : null,
+        }).ToList();
+        var submittedFields = ix.PortalForms
+            .SelectMany(f => ServiceIndex.Fields(f).Select(fl => (f, fl, bc: ServiceIndex.BoundColumn(f, fl))))
+            .Where(x => x.bc is { } b && string.Equals(b.Table, caseTable, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(x => x.bc!.Value.Column, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new { column = g.Key, label = GeneratorContext.Label(g.First().fl.Label), type = g.First().fl.Type.ToString() })
+            .ToList();
+        var hasStatus = statusValues.Count > 0;
+        var dashboard = new
+        {
+            caseTable,
+            applicantColumn = ix.ApplicantColumn,
+            numberColumn = ix.CaseNumberColumn,
+            statusColumn = hasStatus ? ix.CaseStatusColumn : null,
+            stepColumn = ix.CaseStepColumn,
+            applicantActionColumn = ix.ApplicantActionColumn,
+            hiddenStatusValues = hiddenStatuses,
+            steps = stepInfo,
+            serviceName = GeneratorContext.Label(def.Metadata.Name),
+            startPage = allPortalSteps.FirstOrDefault(s => s.Id == startStepId) is { } st ? $"/{url}/{Naming.Kebab(st.Id)}/" : null,
+        };
         ctx.Add("webPage", $"/{url}/my-requests/", "My requests", new
         {
             partialUrl = "my-requests",
             parent = home,
             title = new { en = "My requests", ar = "طلباتي" },
-            template = "ApplicantDashboard",
-            list = listName,
+            template = "MyRequests",
+            dashboard,
+            detailsPage = $"/{url}/request/",
             requiresSignIn = true,
             webRoles = siteWebRoles,
-        }, $"webPage:{home}", $"list:{listName}");
-
-        var detailsForm = $"{url}-request-details";
-        ctx.Add("basicForm", detailsForm, "Request details", new
-        {
-            name = detailsForm,
-            table = caseTable,
-            title = new { en = "Request details", ar = "تفاصيل الطلب" },
-            mode = "ReadOnly",
-            authenticationRequired = true,
-            fields = new[] { ix.CaseNumberColumn, ix.CaseStatusColumn, "createdon" }.Select(c => new { column = c }).ToList(),
-            showTimeline = true,
-            webRoles = siteWebRoles,
-        }, roleDeps);
+        }, $"webPage:{home}");
         ctx.Add("webPage", $"/{url}/request/", "Request details", new
         {
             partialUrl = "request",
             parent = home,
             title = new { en = "Request details", ar = "تفاصيل الطلب" },
             template = "RequestDetails",
-            form = $"basicForm:{detailsForm}",
+            dashboard,
+            fields = submittedFields,
+            comments = true,
+            attachments = true,
+            listPage = $"/{url}/my-requests/",
             requiresSignIn = true,
             webRoles = siteWebRoles,
-        }, $"webPage:{home}", $"basicForm:{detailsForm}");
+        }, $"webPage:{home}");
 
         // Site settings.
         var portalFields = ix.PortalForms.SelectMany(f => ServiceIndex.Fields(f).Select(fl => (f, fl))).ToList();
@@ -245,7 +335,8 @@ public sealed class PowerPagesGenerator : ComponentGenerator
             .Select(x => ServiceIndex.BoundColumn(x.f, x.fl))
             .Where(b => b is { } v && string.Equals(v.Table, caseTable, StringComparison.OrdinalIgnoreCase))
             .Select(b => b!.Value.Column)
-            .Concat(new[] { ix.CaseNumberColumn, ix.CaseStatusColumn })
+            .Concat(new[] { ix.CaseNumberColumn, ix.CaseStatusColumn, ix.CaseStepColumn })
+            .Concat(ix.HasPortal ? new[] { ix.ApplicantActionColumn, ix.ApplicantColumn } : [])
             .Distinct().Order().ToList();
         var languages = (def.Metadata.Languages ?? []).Select(l => l.ToString().ToLowerInvariant()).ToList();
         void Setting(string name, string value) => ctx.Add("siteSetting", name, name, new { name, value });
@@ -260,6 +351,12 @@ public sealed class PowerPagesGenerator : ComponentGenerator
         }
         Setting($"Webapi/{caseTable}/enabled", "true");
         Setting($"Webapi/{caseTable}/fields", string.Join(',', webApiColumns));
+        if (ix.HasPortal)
+        {
+            // Comments and attachments: notes on the applicant's request, created through the portal Web API.
+            Setting("Webapi/annotation/enabled", "true");
+            Setting("Webapi/annotation/fields", "subject,notetext,filename,mimetype,documentbody,objectid,objecttypecode,createdon");
+        }
 
         // Bilingual content snippets.
         void Snippet(string name, LocalizedText? text)
@@ -286,7 +383,7 @@ public sealed class PowerPagesGenerator : ComponentGenerator
         yield return new GeneratedArtifact(Target, $"powerpages/{ctx.ServiceKey}/security.json",
             new JsonObject { ["webRoles"] = Specs("webRole"), ["tablePermissions"] = Specs("tablePermission") }.ToJsonString(ComponentJson.Indented));
         yield return new GeneratedArtifact(Target, $"powerpages/{ctx.ServiceKey}/pages.json",
-            new JsonObject { ["pages"] = Specs("webPage"), ["lists"] = Specs("list"), ["multistepForms"] = Specs("multistepForm"), ["basicForms"] = Specs("basicForm") }.ToJsonString(ComponentJson.Indented));
+            new JsonObject { ["pages"] = Specs("webPage"), ["multistepForms"] = Specs("multistepForm"), ["basicForms"] = Specs("basicForm") }.ToJsonString(ComponentJson.Indented));
         yield return new GeneratedArtifact(Target, $"powerpages/{ctx.ServiceKey}/content-snippets.json", Specs("contentSnippet").ToJsonString(ComponentJson.Indented));
         yield return new GeneratedArtifact(Target, $"powerpages/{ctx.ServiceKey}/site-settings.json", Specs("siteSetting").ToJsonString(ComponentJson.Indented));
     }

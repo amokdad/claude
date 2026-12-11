@@ -1,6 +1,8 @@
 import type { Condition, ServiceDefinition, Step, Transition } from '@/generated/serviceDefinition';
 import { adjacency, isGateway, lanesOf } from './model';
 import { conditionPaths, isIncomplete } from './conditions';
+import { isEmptySubProcess, scopeTo } from './subprocesses';
+import { statusIdsInConditions } from './statuses';
 
 export type Severity = 'error' | 'warning';
 
@@ -16,7 +18,7 @@ export interface JourneyIssue {
  * Structural validation of the journey graph, run live in the designer. The API's semantic
  * validator remains the authority before compile; this catches modelling mistakes early.
  */
-export function validateJourney(def: ServiceDefinition): JourneyIssue[] {
+export function validateJourney(def: ServiceDefinition, opts: { nested?: boolean } = {}): JourneyIssue[] {
   const issues: JourneyIssue[] = [];
   const add = (severity: Severity, code: string, message: string, ref: { stepId?: string; transitionId?: string } = {}) =>
     issues.push({ severity, code, message, ...ref });
@@ -31,6 +33,21 @@ export function validateJourney(def: ServiceDefinition): JourneyIssue[] {
   for (const t of journey.transitions) {
     if (trIds.has(t.id)) add('error', 'duplicateTransitionId', `Transition id "${t.id}" is used more than once.`, { transitionId: t.id });
     trIds.add(t.id);
+  }
+
+  // ----- service-wide: statuses, variables, sub-processes (once, not per nested journey) -----
+  const statusIds = new Set((def.journey.statusModel ?? []).map((x) => x.id));
+  if (!opts.nested) {
+    if (!statusIds.size && journey.steps.length)
+      add('warning', 'noStatuses', 'The service has no case statuses yet. Add them under Statuses so steps can show applicants and staff where a case is.');
+    for (const id of statusIdsInConditions(def))
+      if (statusIds.size && !statusIds.has(id)) add('warning', 'unknownStatus', `A condition compares the case status with "${id}", which is not in the status list.`);
+    const declared = new Set((def.variables ?? []).map((v) => v.id));
+    const used = new Set([...JSON.stringify(def).matchAll(/\bvar\.([A-Za-z][A-Za-z0-9_]*)/g)].map((m) => m[1]));
+    for (const v of [...used].sort()) if (!declared.has(v)) add('warning', 'unknownVariable', `"var.${v}" is used but no variable "${v}" is defined (Rules & SLA → Variables).`);
+    const called = new Set([...journey.steps, ...(def.subProcesses ?? []).flatMap((p) => p.journey.steps)].map((s) => s.subProcess?.subProcessId));
+    for (const p of def.subProcesses ?? [])
+      if (isEmptySubProcess(p) && !called.has(p.id)) add('warning', 'emptySubProcess', `Sub-process "${p.name.en || p.id}" has no steps yet.`);
   }
 
   // ----- start / end -----
@@ -114,6 +131,7 @@ export function validateJourney(def: ServiceDefinition): JourneyIssue[] {
     const o = out(s.id);
     const name = s.name.en || s.id;
     if (!s.name.en?.trim()) add('error', 'noName', `Step "${s.id}" needs an English name.`, { stepId: s.id });
+    if (s.status && !statusIds.has(s.status)) add('error', 'unknownStatus', `"${name}" sets case status "${s.status}", which is not in the status list.`, { stepId: s.id });
     if (s.channel && !lanes.has(s.channel)) add('warning', 'noLane', `"${name}" uses channel "${s.channel}" which has no lane.`, { stepId: s.id });
 
     if (s.type === 'end') {
@@ -184,6 +202,14 @@ export function validateJourney(def: ServiceDefinition): JourneyIssue[] {
         add('error', 'subProcessTarget', `Sub-process "${name}" must point to an embedded sub-process or another service.`, { stepId: s.id });
       else if (call.subProcessId && !subProcesses.has(call.subProcessId))
         add('error', 'subProcessMissing', `Sub-process "${call.subProcessId}" does not exist.`, { stepId: s.id });
+      else if (call.subProcessId) {
+        const sp = def.subProcesses!.find((x) => x.id === call.subProcessId)!;
+        if (isEmptySubProcess(sp)) add('warning', 'emptySubProcess', `Sub-process "${sp.name.en || sp.id}" has no steps yet; open its flow to build it.`, { stepId: s.id });
+        else if (!opts.nested && sp.journey !== journey) {
+          const errs = validateJourney(scopeTo(def, sp.id), { nested: true }).filter((i) => i.severity === 'error').length;
+          if (errs) add('warning', 'subProcessErrors', `Sub-process "${sp.name.en || sp.id}" has ${errs} error(s) in its flow.`, { stepId: s.id });
+        }
+      }
     }
 
     // approvals

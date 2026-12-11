@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router';
 import {
   Badge,
   Button,
@@ -58,6 +59,7 @@ export function ServiceBar({ onError }: { onError: (message: string | undefined)
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>();
   const [dialog, setDialog] = useState(false);
+  const navigate = useNavigate();
   const [nameEn, setNameEn] = useState('');
   const [nameAr, setNameAr] = useState('');
   const [code, setCode] = useState('');
@@ -111,6 +113,7 @@ export function ServiceBar({ onError }: { onError: (message: string | undefined)
       setNameAr('');
       setCode('');
       setStatus(L(lang, 'Service created', 'تم إنشاء الخدمة'));
+      navigate('/guide');
       if (ai.enabled && description.trim()) {
         // Draft the whole service with AI: the panel shows a preview to apply or discard.
         const name = nameAr.trim() ? `${nameEn.trim()} / ${nameAr.trim()}` : nameEn.trim();

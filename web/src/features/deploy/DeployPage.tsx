@@ -5,6 +5,7 @@ import {
   Card,
   Checkbox,
   Field,
+  Link,
   makeStyles,
   MessageBar,
   MessageBarBody,
@@ -103,6 +104,9 @@ export function DeployPage() {
     Promise.all([deployApi.environments(), versionsApi.list(key)])
       .then(([e, v]) => {
         setEnvs(e);
+        // Default to a real Dataverse environment when one is connected, never silently to a simulation.
+        const real = e.find((x) => x.kind === 'dataverse' && !x.isProtected) ?? e.find((x) => x.kind === 'dataverse');
+        if (real) setEnv((current) => (current === 'dev' ? real.key : current));
         setVersions(v);
         setOffline(false);
       })
@@ -112,6 +116,8 @@ export function DeployPage() {
   }, [key, loadHistory]);
 
   const envName = envs.find((e) => e.key === env)?.name ?? env;
+  const simulated = (envs.find((e) => e.key === env)?.kind ?? 'simulated') === 'simulated';
+  const hasReal = envs.some((e) => e.kind === 'dataverse');
 
   const validate = async () => {
     try {
@@ -212,11 +218,22 @@ export function DeployPage() {
             </Field>
             <Field label={L(lang, 'Environment', 'البيئة')}>
               <Select value={env} onChange={(_, d) => { setEnv(d.value); setPlan(undefined); }}>
-                {(envs.length ? envs : [{ key: 'dev', name: 'Dev', kind: 'simulated', isProtected: false }]).map((e) => (
-                  <option key={e.key} value={e.key}>
-                    {e.name}
-                  </option>
-                ))}
+                {hasReal && (
+                  <optgroup label={L(lang, 'Dataverse', 'Dataverse')}>
+                    {envs.filter((e) => e.kind === 'dataverse').map((e) => (
+                      <option key={e.key} value={e.key}>
+                        {e.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label={L(lang, 'Simulations (nothing is deployed)', 'محاكاة (لا يتم نشر شيء)')}>
+                  {(envs.length ? envs.filter((e) => e.kind !== 'dataverse') : [{ key: 'dev', name: 'Dev (simulated)', kind: 'simulated', isProtected: false }]).map((e) => (
+                    <option key={e.key} value={e.key}>
+                      {e.name}
+                    </option>
+                  ))}
+                </optgroup>
               </Select>
             </Field>
             <Button appearance="primary" onClick={runPlan} disabled={offline || !!busy}>
@@ -232,6 +249,16 @@ export function DeployPage() {
               {L(lang, 'Solution zip (pac import)', 'ملف الحل (pac import)')}
             </Button>
           </div>
+          {simulated && (
+            <MessageBar intent={hasReal ? 'warning' : 'error'} layout="multiline">
+              <MessageBarBody>
+                {hasReal
+                  ? L(lang, `${envName} is a simulation: nothing is sent to Dataverse or Power Pages. Pick a Dataverse environment to deploy for real.`, `${envName} محاكاة: لا يُرسل شيء إلى Dataverse أو Power Pages. اختر بيئة Dataverse للنشر الفعلي.`)
+                  : L(lang, 'No Dataverse environment is connected, so deploys here are only simulated and nothing reaches Dataverse or Power Pages. ', 'لا توجد بيئة Dataverse متصلة، لذلك عمليات النشر هنا محاكاة فقط ولا يصل شيء إلى Dataverse أو Power Pages. ')}
+                {!hasReal && <Link href="/settings">{L(lang, 'Connect an environment in Settings', 'اربط بيئة من الإعدادات')}</Link>}
+              </MessageBarBody>
+            </MessageBar>
+          )}
           {busy === 'plan' && <ProgressBar />}
           {!p && busy !== 'plan' && (
             <EmptyState icon={<ClipboardTaskListLtrRegular />} title={L(lang, 'No plan yet', 'لا توجد خطة بعد')}>
@@ -313,7 +340,7 @@ export function DeployPage() {
                 <Checkbox checked={destructive} onChange={(_, d) => setDestructive(!!d.checked)} label={L(lang, 'Allow deleting tables and columns (data loss)', 'السماح بحذف الجداول والأعمدة (فقدان بيانات)')} />
               )}
               <Button appearance="primary" disabled={!deployable || !p.summary.hasChanges || !!done} onClick={deploy}>
-                {L(lang, `Deploy to ${envName}`, `النشر إلى ${envName}`)}
+                {simulated ? L(lang, `Run simulated deploy on ${envName}`, `تشغيل نشر تجريبي على ${envName}`) : L(lang, `Deploy to ${envName}`, `النشر إلى ${envName}`)}
               </Button>
               {!p.summary.hasChanges && <Text className={s.muted}>{L(lang, 'Nothing to deploy: the environment matches the design.', 'لا شيء للنشر: البيئة مطابقة للتصميم.')}</Text>}
             </div>

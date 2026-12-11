@@ -19,12 +19,12 @@ public sealed class DataverseRuntimeInstaller(IDataverseRequestExecutor executor
     private const string Ns = "Vsd.Runtime.Plugins.";
 
     /// <summary>A service whose case table starts the workflow when a record is created on it.</summary>
-    public sealed record ServiceCase(string ServiceKey, string CaseTable);
+    public sealed record ServiceCase(string ServiceKey, string CaseTable, string Prefix = "vsd");
 
     private sealed record StepSpec(string Name, string Type, string Message, string Table, bool Async, string? Filtering, string? Configuration);
 
     internal static IReadOnlyList<string> PluginTypes =>
-        ["StartCasePlugin", "CaseCreatedPlugin", "WorkItemPlugin", "ActionRequestCallbackPlugin", "PublishVersionPlugin", "ProcessDueTimersPlugin"];
+        ["StartCasePlugin", "CaseCreatedPlugin", "ApplicantActionPlugin", "WorkItemPlugin", "ActionRequestCallbackPlugin", "PublishVersionPlugin", "ProcessDueTimersPlugin"];
 
     private static IEnumerable<StepSpec> Steps(IEnumerable<ServiceCase> services) =>
     [
@@ -33,7 +33,11 @@ public sealed class DataverseRuntimeInstaller(IDataverseRequestExecutor executor
         new("VSD: action request callback", "ActionRequestCallbackPlugin", "Update", "vsd_actionrequest", false, "vsd_status", null),
         new("VSD: publish version", "PublishVersionPlugin", "Update", "vsd_serviceconfig", true, "vsd_status", null),
         .. services.Select(s => new StepSpec($"VSD: new {s.ServiceKey} case", "CaseCreatedPlugin", "Create", s.CaseTable, false, null, s.ServiceKey)),
+        .. services.Select(s => new StepSpec($"VSD: {s.ServiceKey} applicant action", "ApplicantActionPlugin", "Update", s.CaseTable, false, $"{s.Prefix}_applicantaction", s.ServiceKey)),
     ];
+
+    /// <summary>Step names the installer manages for these services (tests).</summary>
+    internal static IReadOnlyList<string> StepNames(IEnumerable<ServiceCase> services) => Steps(services).Select(s => s.Name).ToList();
 
     /// <summary>Finds the built plug-in assembly: VSD_RUNTIME_ASSEMBLY, else runtime/Vsd.Runtime.Plugins/bin/{Release|Debug}/net462 above the app.</summary>
     public static string? FindAssembly()
@@ -52,14 +56,14 @@ public sealed class DataverseRuntimeInstaller(IDataverseRequestExecutor executor
     {
         if (assemblyPath is null || !File.Exists(assemblyPath))
         {
-            await log("Workflow engine not installed: build it first (dotnet build runtime/Vsd.Runtime.slnx -c Release with the signing key at runtime/vsd.snk).");
+            await log("WARNING: workflow engine not installed: build it first (dotnet build runtime/Vsd.Runtime.slnx -c Release with the signing key at runtime/vsd.snk).");
             return;
         }
         var name = AssemblyName.GetAssemblyName(assemblyPath);
         var token = name.GetPublicKeyToken();
         if (token is null || token.Length == 0)
         {
-            await log($"Workflow engine not installed: {Path.GetFileName(assemblyPath)} is not strong-name signed (put the key at runtime/vsd.snk and build again).");
+            await log($"WARNING: workflow engine not installed: {Path.GetFileName(assemblyPath)} is not strong-name signed (put the key at runtime/vsd.snk and build again).");
             return;
         }
 
