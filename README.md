@@ -30,6 +30,7 @@ runtime by Dataverse plug-ins reading config tables.
 | `api/src/Vsd.Dataverse` | Dataverse connector (`Microsoft.PowerPlatform.Dataverse.Client`) |
 | `api/src/Vsd.Rules` | Portable rules core (netstandard2.0): values, conditions, expressions, durations, calendars. Used by the simulator **and** the runtime plug-ins |
 | `api/src/Vsd.Compiler` | Semantic validator + generators (`Generators/Dataverse`, `Generators/PowerPages`) |
+| `api/src/Vsd.Ai` | Optional AI assistant: Azure OpenAI settings + client, JSON Patch, schema check, prompts |
 | `api/src/Vsd.Api` | Minimal API host, endpoints grouped per workstream in `Endpoints/` |
 | `api/tests/Vsd.Tests` | xUnit: models, validator, compiler, API integration (SQLite temp DB) |
 | `runtime/` | Dataverse plug-in assembly (net462), transition engine stub |
@@ -167,9 +168,27 @@ deploying from the designer directly.
 | GET | `/api/services/{key}/versions/{v}/export?managed=&format=solution` | deployment bundle or importable solution |
 | GET | `/api/environments`, `/api/deployments[/{id}]` | environments, jobs with logs |
 | GET | `/api/dataverse/status`, `/whoami`, `/tables` | Dataverse connectivity |
+| GET/PUT/DELETE | `/api/settings/ai`, POST `/api/settings/ai/test` | optional Azure OpenAI settings (key encrypted, never returned) |
+| GET | `/api/ai/status` | whether AI entry points should show |
+| POST | `/api/ai/assist` | natural language → validated change preview (JSON Patch + proposed definition); saves nothing |
 
 Versions, diff and audit endpoints: [`api/src/Vsd.Compiler/README.md`](api/src/Vsd.Compiler/README.md). OpenAPI at
 `/openapi/v1.json` in Development.
+
+## AI assistant (optional)
+
+The designer works fully without AI. To turn it on, open **Settings → AI assistant** and enter your Azure OpenAI
+endpoint (`https://<resource>.openai.azure.com`, an AI Foundry `*.services.ai.azure.com` URL, a deployment URL or the
+`/openai/v1` URL), the deployment (model) name, the API version (default `2024-10-21`) and the API key, then *Test*.
+The key is encrypted with ASP.NET Core Data Protection in `App_Data/ai-settings.json` and is never sent back to the
+browser. Or configure it on the API (`AzureOpenAI:Endpoint`, `:Deployment`, `:ApiVersion`, `:ApiKey` via user-secrets).
+
+How it works (`api/src/Vsd.Ai`): the page sends the current definition, the page name and the request to
+`POST /api/ai/assist`. The API adds the JSON Schema and modelling rules (prompts live only in `AiPrompts.cs`) and asks
+for **structured output**: a summary plus RFC 6902 JSON Patch operations, with `@id` array selectors so edits never
+depend on positions. The patch is applied to a copy, checked against the schema and the semantic validator, and any
+problems are sent back for up to two corrections. The designer shows the changes as a preview; nothing changes until
+the user clicks *Apply*.
 
 ## The service definition (contract)
 

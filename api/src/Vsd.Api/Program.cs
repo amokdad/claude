@@ -1,3 +1,4 @@
+using Vsd.Ai;
 using Vsd.Api;
 using Vsd.Api.Endpoints;
 using Vsd.Compiler;
@@ -12,6 +13,7 @@ builder.Services.AddVsdPersistence(builder.Configuration);
 builder.Services.AddVsdDataverse(builder.Configuration);
 builder.Services.AddDataverseSettings(builder.Configuration, builder.Environment);
 builder.Services.AddVsdCompiler();
+builder.Services.AddVsdAi(builder.Configuration, builder.Environment.ContentRootPath);
 
 var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()));
@@ -33,6 +35,7 @@ app.MapDefinitionEndpoints();
 app.MapDataverseEndpoints();
 app.MapDataverseSettingsEndpoints();
 app.MapSimulationEndpoints();
+app.MapAiEndpoints();
 
 app.Run();
 

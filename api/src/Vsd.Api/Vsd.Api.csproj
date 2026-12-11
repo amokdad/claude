@@ -11,6 +11,7 @@
     <ProjectReference Include="..\Vsd.Infrastructure\Vsd.Infrastructure.csproj" />
     <ProjectReference Include="..\Vsd.Dataverse\Vsd.Dataverse.csproj" />
     <ProjectReference Include="..\Vsd.Compiler\Vsd.Compiler.csproj" />
+    <ProjectReference Include="..\Vsd.Ai\Vsd.Ai.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="..\..\..\samples\*.json" LinkBase="Samples" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
