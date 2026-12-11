@@ -286,16 +286,36 @@ public sealed class DataverseRuntimeFlows(IDataverseRequestExecutor executor, st
                 ["connectorid"] = connectorId,
                 ["description"] = "Used by the Visual Service Designer runtime flows.",
             };
-            if (connectionId is not null) row["connectionid"] = connectionId;
+            if (connectionId is not null)
+            {
+                row["connectionid"] = connectionId;
+                try
+                {
+                    await CreateAsync(row, ct);
+                    await log($"Created connection reference \"{reference.DisplayName}\" using the connection of \"{reuse!.GetAttributeValue<string>("connectionreferencedisplayname")}\".");
+                    return true;
+                }
+                catch (Exception ex) when (IsConnectionDenied(ex))
+                {
+                    // Someone else's connection that the deploy's app user may not use: leave it for a person to pick.
+                    row.Attributes.Remove("connectionid");
+                }
+            }
             await CreateAsync(row, ct);
-            await log($"Created connection reference \"{reference.DisplayName}\"{(connectionId is null ? " (no connection yet)" : $" using the connection of \"{reuse!.GetAttributeValue<string>("connectionreferencedisplayname")}\"")}.");
+            await log($"Created connection reference \"{reference.DisplayName}\" (no connection yet).");
+            return false;
         }
-        else if (connectionId is not null)
+        if (connectionId is null) return false;
+        try
         {
             await executor.ExecuteAsync(new UpdateRequest { Target = new Entity("connectionreference", existing.Id) { ["connectionid"] = connectionId } }, ct);
             await log($"Connection reference \"{reference.DisplayName}\" now uses the connection of \"{reuse!.GetAttributeValue<string>("connectionreferencedisplayname")}\".");
+            return true;
         }
-        return connectionId is not null;
+        catch (Exception ex) when (IsConnectionDenied(ex))
+        {
+            return false;
+        }
     }
 
     private async Task EnsureFlowAsync(FlowSpec flow, bool turnOn, CancellationToken ct)
@@ -339,7 +359,8 @@ public sealed class DataverseRuntimeFlows(IDataverseRequestExecutor executor, st
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                await log($"Could not turn on \"{flow.Name}\": {ex.Message}");
+                await log($"\"{flow.Name}\" is installed but off: it could not be turned on from the deploy ({ex.Message}). " +
+                          "Turn it on once in make.powerapps.com (Solutions → the solution → Cloud flows) as the owner of its connections.");
             }
         }
     }
@@ -372,6 +393,11 @@ public sealed class DataverseRuntimeFlows(IDataverseRequestExecutor executor, st
         }, ct);
         await log($"Created environment variable {SmsWebhookVariable} (set it to an SMS gateway URL to send SMS).");
     }
+
+    /// <summary>Dataverse refuses a connection the caller has no rights on (403 ConnectionAuthorizationFailed).</summary>
+    internal static bool IsConnectionDenied(Exception ex) =>
+        ex.ToString().Contains("ConnectionAuthorizationFailed", StringComparison.OrdinalIgnoreCase)
+        || ex.ToString().Contains("does not have the minimum required permission", StringComparison.OrdinalIgnoreCase);
 
     internal static bool SameJson(string? a, string b)
     {

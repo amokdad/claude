@@ -258,7 +258,15 @@ public sealed class DataverseDeploymentTarget(
         await app.PublishAsync(_desired, ct);
         await PublishAsync(app, ct);
         await new DataverseRuntimeInstaller(Executor, _solution, Progress).InstallAsync(RuntimeAssembly(), ServiceCases(_desired), ct);
-        if (InstallRuntimeFlows) await new DataverseRuntimeFlows(Executor, _solution, Progress).InstallAsync(ct);
+        if (InstallRuntimeFlows)
+        {
+            // The flows are an add-on to the deployed service: a refusal here is reported, not a failed deploy.
+            try { await new DataverseRuntimeFlows(Executor, _solution, Progress).InstallAsync(ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                await Progress($"Timer and notification flows were not installed: {ex.Message}");
+            }
+        }
         if (Options(environment.Connection) is { PowerPagesSiteId: { } site } o)
             await publisher.PublishSiteAsync(site, o.PowerPagesSiteName, _desired, ct);
         else if (_desired.Any(c => c.Target == "powerpages"))

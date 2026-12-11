@@ -527,6 +527,27 @@ public class DataverseTargetTests
     }
 
     [Fact]
+    public async Task Runtime_flows_skip_a_connection_the_app_user_may_not_use()
+    {
+        var env = new FakeEnvironment
+        {
+            Fail = r => r is CreateRequest c && c.Target.LogicalName == "connectionreference" && c.Target.Contains("connectionid")
+                ? new InvalidOperationException("Request failed with: 403 and error: {\"error\":{\"code\":\"ConnectionAuthorizationFailed\"}}")
+                : null,
+        };
+        env.Seed(new Entity("connectionreference") { ["connectionreferencelogicalname"] = "cr_dataverse", ["connectionreferencedisplayname"] = "Someone's",
+            ["connectorid"] = "/providers/Microsoft.PowerApps/apis/shared_commondataserviceforapps", ["connectionid"] = "conn-theirs" });
+        var log = new List<string>();
+
+        await new DataverseRuntimeFlows(env, null, m => { log.Add(m); return Task.CompletedTask; }).InstallAsync(default);
+
+        var mine = env.Rows("connectionreference").Single(r => r.GetAttributeValue<string>("connectionreferencelogicalname") == "vsd_runtime_dataverse");
+        Assert.False(mine.Contains("connectionid"));
+        Assert.Equal(2, env.Rows("workflow").Count());
+        Assert.Equal(2, log.Count(l => l.Contains("is installed but off", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void Notification_flow_sends_the_prepared_email_and_marks_the_request()
     {
         var def = DataverseRuntimeFlows.NotificationsDefinition();
