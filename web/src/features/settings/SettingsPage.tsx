@@ -12,8 +12,9 @@ import {
   Text,
   tokens,
 } from '@fluentui/react-components';
-import { AddRegular, DeleteRegular, EditRegular, PlugConnectedRegular } from '@fluentui/react-icons';
+import { AddRegular, CloudDatabaseRegular, DeleteRegular, EditRegular, PlugConnectedRegular } from '@fluentui/react-icons';
 import { PageHeader } from '@/shared/PageHeader';
+import { EmptyState, LoadingState } from '@/shared/States';
 import { useDefinition } from '@/state/DefinitionContext';
 import { dataverseStore } from '@/features/data/useDataverse';
 import { SitePicker } from './SitePicker';
@@ -281,7 +282,24 @@ export function SettingsPage() {
         </MessageBar>
       )}
       {editing === '' && editor}
-      {!items && !offline && <Spinner />}
+      {!items && !offline && <LoadingState />}
+      {items?.length === 0 && editing !== '' && (
+        <Card>
+          <EmptyState
+            icon={<CloudDatabaseRegular />}
+            title={lang === 'ar' ? 'لا توجد بيئات بعد' : 'No environments yet'}
+            action={
+              <Button appearance="primary" icon={<AddRegular />} onClick={startAdd} disabled={offline}>
+                {tr('add')}
+              </Button>
+            }
+          >
+            {lang === 'ar'
+              ? 'أضف بيئة Dataverse بتسجيل تطبيق Entra ID للتخطيط والنشر عليها.'
+              : 'Add a Dataverse environment with an Entra ID app registration to plan and deploy to it.'}
+          </EmptyState>
+        </Card>
+      )}
       <ul className={s.list} aria-label="Dataverse environments">
         {items?.map((e) => (
           <li key={e.name}>

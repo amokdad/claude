@@ -15,6 +15,8 @@ import {
 } from '@fluentui/react-components';
 import { useDefinition } from '@/state/DefinitionContext';
 import { PageHeader } from '@/shared/PageHeader';
+import { EmptyState } from '@/shared/States';
+import { ClipboardTaskListLtrRegular, CloudArrowUpRegular, HistoryRegular } from '@fluentui/react-icons';
 import type { Lang } from '@/shared/i18n';
 import { api } from '@/api/client';
 import { versionsApi, type VersionInfo } from '@/features/versions/versionsApi';
@@ -24,9 +26,28 @@ import { TARGET_LABEL, canDeploy, describeChange, groupByTarget, kindCounts, vis
 const useStyles = makeStyles({
   stack: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalM, marginBlockStart: tokens.spacingVerticalL },
   card: { padding: tokens.spacingHorizontalL, display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS },
-  row: { display: 'flex', gap: tokens.spacingHorizontalM, alignItems: 'end', flexWrap: 'wrap' },
-  sum: { display: 'flex', gap: tokens.spacingHorizontalXXL, flexWrap: 'wrap' },
-  num: { fontSize: tokens.fontSizeHero700, fontWeight: tokens.fontWeightSemibold, display: 'block' },
+  row: { display: 'flex', gap: tokens.spacingHorizontalM, alignItems: 'end', flexWrap: 'wrap', '& > h2': { alignSelf: 'center' }, '& > .fui-Badge': { alignSelf: 'center' } },
+  cardTitle: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, margin: 0 },
+  sum: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: tokens.spacingHorizontalS },
+  tile: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '2px',
+    paddingBlock: tokens.spacingVerticalM,
+    paddingInline: tokens.spacingHorizontalL,
+    borderRadius: tokens.borderRadiusLarge,
+    background: tokens.colorNeutralBackground2,
+    color: tokens.colorNeutralForeground3,
+    fontSize: tokens.fontSizeBase200,
+  },
+  num: { fontSize: tokens.fontSizeHero700, lineHeight: tokens.lineHeightHero700, fontWeight: tokens.fontWeightSemibold, display: 'block', color: tokens.colorNeutralForeground1, fontVariantNumeric: 'tabular-nums' },
+  group: {
+    borderRadius: tokens.borderRadiusMedium,
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    '& > summary': { cursor: 'pointer', paddingBlock: tokens.spacingVerticalS, paddingInline: tokens.spacingHorizontalM },
+    '& > summary:hover': { background: tokens.colorNeutralBackground1Hover },
+    '& > ul': { paddingBlockEnd: tokens.spacingVerticalS, paddingInlineStart: tokens.spacingHorizontalXXL },
+  },
   ok: { color: tokens.colorPaletteGreenForeground1 },
   warn: { color: tokens.colorPaletteMarigoldForeground1 },
   bad: { color: tokens.colorPaletteRedForeground1 },
@@ -35,13 +56,21 @@ const useStyles = makeStyles({
   log: {
     fontFamily: tokens.fontFamilyMonospace,
     fontSize: tokens.fontSizeBase200,
-    backgroundColor: tokens.colorNeutralBackground3,
-    padding: tokens.spacingHorizontalM,
+    lineHeight: tokens.lineHeightBase300,
+    backgroundColor: '#101218',
+    color: '#D6DAE4',
+    borderRadius: tokens.borderRadiusLarge,
+    padding: tokens.spacingHorizontalL,
     maxBlockSize: '320px',
     overflowY: 'auto',
     margin: 0,
     listStyle: 'none',
+    '& li': { display: 'flex', gap: tokens.spacingHorizontalM },
   },
+  time: { color: '#7D8597', flexShrink: 0 },
+  logOk: { color: '#6CCB5F' },
+  logWarn: { color: '#F2C661' },
+  logBad: { color: '#FF8A8A' },
 });
 
 const L = (lang: Lang, en: string, ar: string) => (lang === 'ar' ? ar : en);
@@ -205,9 +234,9 @@ export function DeployPage() {
           </div>
           {busy === 'plan' && <ProgressBar />}
           {!p && busy !== 'plan' && (
-            <Text className={s.muted}>
+            <EmptyState icon={<ClipboardTaskListLtrRegular />} title={L(lang, 'No plan yet', 'لا توجد خطة بعد')}>
               {L(lang, `Run a plan to compare ${definition.metadata.name.en} v${version} with ${envName}. Nothing is changed until you deploy.`, `شغّل الخطة لمقارنة v${version} مع ${envName}. لا يتغير شيء حتى تنشر.`)}
-            </Text>
+            </EmptyState>
           )}
           {envs.find((e) => e.key === env)?.isProtected && (
             <Text size={200} className={s.muted}>
@@ -218,13 +247,17 @@ export function DeployPage() {
 
         {p && (
           <Card className={s.card} aria-label={L(lang, 'Plan', 'الخطة')}>
+            <Text as="h2" size={500} weight="semibold" className={s.cardTitle}>
+              <ClipboardTaskListLtrRegular />
+              {L(lang, `Plan for ${envName}`, `الخطة لـ ${envName}`)}
+            </Text>
             <div className={s.sum}>
-              <span><b className={`${s.num} ${s.ok}`}>{p.summary.create}</b>{L(lang, 'to create', 'للإنشاء')}</span>
-              <span><b className={`${s.num} ${s.warn}`}>{p.summary.update}</b>{L(lang, 'to change', 'للتعديل')}</span>
-              <span><b className={`${s.num} ${p.summary.delete ? s.bad : ''}`}>{p.summary.delete}</b>{L(lang, 'to delete', 'للحذف')}</span>
-              <span><b className={s.num}>{p.summary.unchanged}</b>{L(lang, 'unchanged', 'دون تغيير')}</span>
-              <span><b className={`${s.num} ${p.summary.warnings ? s.warn : ''}`}>{p.summary.warnings}</b>{L(lang, 'warnings', 'تحذيرات')}</span>
-              {p.summary.blocking > 0 && <span><b className={`${s.num} ${s.bad}`}>{p.summary.blocking}</b>{L(lang, 'blocking', 'مانعة')}</span>}
+              <span className={s.tile}><b className={`${s.num} ${p.summary.create ? s.ok : ''}`}>{p.summary.create}</b>{L(lang, 'to create', 'للإنشاء')}</span>
+              <span className={s.tile}><b className={`${s.num} ${p.summary.update ? s.warn : ''}`}>{p.summary.update}</b>{L(lang, 'to change', 'للتعديل')}</span>
+              <span className={s.tile}><b className={`${s.num} ${p.summary.delete ? s.bad : ''}`}>{p.summary.delete}</b>{L(lang, 'to delete', 'للحذف')}</span>
+              <span className={s.tile}><b className={s.num}>{p.summary.unchanged}</b>{L(lang, 'unchanged', 'دون تغيير')}</span>
+              <span className={s.tile}><b className={`${s.num} ${p.summary.warnings ? s.warn : ''}`}>{p.summary.warnings}</b>{L(lang, 'warnings', 'تحذيرات')}</span>
+              {p.summary.blocking > 0 && <span className={s.tile}><b className={`${s.num} ${s.bad}`}>{p.summary.blocking}</b>{L(lang, 'blocking', 'مانعة')}</span>}
             </div>
             {p.summary.retained > 0 && (
               <Text size={200} className={s.muted}>
@@ -238,7 +271,7 @@ export function DeployPage() {
             )}
 
             {groupByTarget(changes).map((g) => (
-              <details key={g.target}>
+              <details key={g.target} className={s.group}>
                 <summary>
                   <Text weight="semibold">{TARGET_LABEL[g.target]?.[lang] ?? g.target}</Text>{' '}
                   <Text size={200} className={s.muted}>
@@ -290,7 +323,10 @@ export function DeployPage() {
         {job && (
           <Card className={s.card} aria-label={L(lang, 'Deployment log', 'سجل النشر')}>
             <div className={s.row}>
-              <Text weight="semibold">{L(lang, 'Deployment', 'النشر')}</Text>
+              <Text as="h2" size={500} weight="semibold" className={s.cardTitle}>
+                <CloudArrowUpRegular />
+                {L(lang, 'Deployment', 'النشر')}
+              </Text>
               <Badge appearance="filled" color={job.status === 'succeeded' ? 'success' : job.status === 'failed' ? 'danger' : 'informative'}>
                 {job.status}
               </Badge>
@@ -298,8 +334,9 @@ export function DeployPage() {
             {!done && <ProgressBar />}
             <ol className={s.log} dir="ltr">
               {job.logs.map((l) => (
-                <li key={l.seq} className={l.level === 'error' ? s.bad : l.level === 'warning' ? s.warn : l.level === 'success' ? s.ok : undefined}>
-                  {new Date(l.at).toLocaleTimeString('en-GB')} {l.message}
+                <li key={l.seq} className={l.level === 'error' ? s.logBad : l.level === 'warning' ? s.logWarn : l.level === 'success' ? s.logOk : undefined}>
+                  <span className={s.time}>{new Date(l.at).toLocaleTimeString('en-GB')}</span>
+                  <span>{l.message}</span>
                 </li>
               ))}
             </ol>
@@ -308,7 +345,10 @@ export function DeployPage() {
 
         {history.length > 0 && (
           <Card className={s.card}>
-            <Text weight="semibold">{L(lang, 'Recent runs', 'آخر العمليات')}</Text>
+            <Text as="h2" size={500} weight="semibold" className={s.cardTitle}>
+              <HistoryRegular />
+              {L(lang, 'Recent runs', 'آخر العمليات')}
+            </Text>
             <ul className={s.list}>
               {history.slice(0, 10).map((h) => (
                 <li key={h.id}>

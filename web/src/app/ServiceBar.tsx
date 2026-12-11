@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Badge,
   Button,
   Dialog,
   DialogActions,
@@ -10,6 +11,7 @@ import {
   Field,
   Input,
   makeStyles,
+  mergeClasses,
   MessageBar,
   MessageBarBody,
   Select,
@@ -23,10 +25,26 @@ import { toServiceId } from '@/state/newService';
 import { t } from '@/shared/i18n';
 
 const useStyles = makeStyles({
-  root: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS },
-  select: { minWidth: '200px' },
+  root: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, flex: 1, minWidth: 0 },
+  switcher: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, minWidth: 0 },
+  select: { minWidth: '220px', maxWidth: '320px', '& select': { fontWeight: tokens.fontWeightSemibold } },
+  name: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
+  meta: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalXS, flexShrink: 0, '@media (max-width: 900px)': { display: 'none' } },
+  spacer: { flex: 1 },
+  source: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: tokens.spacingHorizontalXS,
+    color: tokens.colorNeutralForeground3,
+    whiteSpace: 'nowrap',
+    '@media (max-width: 1200px)': { display: 'none' },
+  },
+  dot: { width: '8px', height: '8px', borderRadius: tokens.borderRadiusCircular, flexShrink: 0 },
+  online: { background: tokens.colorPaletteGreenBackground3 },
+  offline: { background: tokens.colorNeutralForeground4 },
+  actions: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, flexShrink: 0 },
   form: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalM },
-  status: { color: tokens.colorNeutralForeground3 },
+  status: { color: tokens.colorNeutralForeground3, whiteSpace: 'nowrap', '@media (max-width: 1300px)': { display: 'none' } },
 });
 
 const L = (lang: 'en' | 'ar', en: string, ar: string) => (lang === 'ar' ? ar : en);
@@ -98,8 +116,10 @@ export function ServiceBar({ onError }: { onError: (message: string | undefined)
 
   return (
     <div className={s.root}>
-      {online && (
+      <div className={s.switcher}>
+      {online ? (
         <Select
+          appearance="filled-darker"
           className={s.select}
           aria-label={L(lang, 'Service', 'الخدمة')}
           value={stored ? definition.metadata.id : ''}
@@ -113,14 +133,37 @@ export function ServiceBar({ onError }: { onError: (message: string | undefined)
             </option>
           ))}
         </Select>
+      ) : (
+        <Text weight="semibold" size={400} className={s.name}>
+          {t(definition.metadata.name, lang)}
+        </Text>
       )}
-      <Button icon={<AddRegular />} onClick={() => setDialog(true)} disabled={!online || busy}>
-        {L(lang, 'New service', 'خدمة جديدة')}
-      </Button>
-      <Button appearance={dirty ? 'primary' : 'secondary'} icon={<SaveRegular />} onClick={doSave} disabled={!online || busy}>
-        {L(lang, 'Save', 'حفظ')}
-      </Button>
+        <span className={s.meta}>
+          <Badge appearance="tint" shape="rounded">v{definition.versioning.version}</Badge>
+          <Badge appearance="outline" shape="rounded" color={definition.versioning.status === 'published' ? 'success' : 'informative'}>
+            {definition.versioning.status}
+          </Badge>
+          {dirty && (
+            <Badge appearance="tint" shape="rounded" color="warning">
+              {L(lang, 'unsaved', 'غير محفوظ')}
+            </Badge>
+          )}
+        </span>
+      </div>
+      <span className={s.spacer} />
       {busy ? <Spinner size="tiny" /> : status && <Text size={200} className={s.status}>{status}</Text>}
+      <Text size={200} className={s.source} title={online ? undefined : L(lang, 'API not reachable: showing the bundled sample', 'الواجهة غير متاحة: يتم عرض النموذج المضمن')}>
+        <span className={mergeClasses(s.dot, online ? s.online : s.offline)} />
+        {online ? 'API' : L(lang, 'offline sample', 'نموذج دون اتصال')}
+      </Text>
+      <div className={s.actions}>
+        <Button appearance="subtle" icon={<AddRegular />} onClick={() => setDialog(true)} disabled={!online || busy}>
+          {L(lang, 'New service', 'خدمة جديدة')}
+        </Button>
+        <Button appearance={dirty ? 'primary' : 'secondary'} icon={<SaveRegular />} onClick={doSave} disabled={!online || busy}>
+          {L(lang, 'Save', 'حفظ')}
+        </Button>
+      </div>
 
       <Dialog open={dialog} onOpenChange={(_, d) => setDialog(d.open)}>
         <DialogSurface>
