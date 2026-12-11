@@ -4,6 +4,7 @@ import { useDefinition } from '@/state/DefinitionContext';
 import { PageHeader } from '@/shared/PageHeader';
 import { SummaryTable } from '@/shared/SummaryTable';
 import { t } from '@/shared/i18n';
+import { ChosenSite } from '@/features/settings/ChosenSite';
 import { PreviewPane } from '@/features/forms/preview/PreviewPane';
 
 const useStyles = makeStyles({
@@ -73,6 +74,7 @@ export function ChannelsPage() {
           <Text as="h2" size={500} weight="semibold" className={s.h2}>
             {L('Applicant portal (Power Pages)', 'بوابة مقدم الطلب (Power Pages)')}
           </Text>
+          {portalSteps.length > 0 && <ChosenSite lang={lang} />}
           <SummaryTable columns={cols} rows={stepRows(portalSteps)} />
           <SummaryTable
             columns={[L('Applicant role', 'دور مقدم الطلب'), L('Web roles', 'أدوار الويب'), L('Table permissions', 'صلاحيات الجداول')]}

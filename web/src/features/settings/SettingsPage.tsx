@@ -342,7 +342,7 @@ export function SettingsPage() {
                   </>
                 )}
               </div>
-              {e.editable && <SitePicker env={e} lang={lang} onChanged={changed} />}
+              {e.source !== 'sample' && e.isConfigured && <SitePicker env={e} lang={lang} onChanged={changed} />}
               {editing !== e.name && result(e.name)}
             </Card>
             {editing === e.name && editor}

@@ -72,6 +72,15 @@ public sealed class DataverseEnvironmentOptions
 
     public bool IsSample => string.Equals(Kind, SampleKind, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>A copy that publishes portal content to another Power Pages site (chosen in Settings).</summary>
+    public DataverseEnvironmentOptions WithSite(Guid? siteId, string? siteName)
+    {
+        var copy = (DataverseEnvironmentOptions)MemberwiseClone();
+        copy.PowerPagesSiteId = siteId;
+        copy.PowerPagesSiteName = siteId is null ? null : siteName;
+        return copy;
+    }
+
     public bool IsConfigured =>
         IsSample
         || !string.IsNullOrWhiteSpace(ConnectionString)

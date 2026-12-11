@@ -9,6 +9,8 @@ export interface Environment {
   kind: string;
   url?: string;
   isProtected: boolean;
+  /** Dataverse environment name (Settings) behind a Dataverse deploy target. */
+  connection?: string | null;
 }
 
 export interface PlannedChange {

@@ -139,6 +139,39 @@ public class DataverseSettingsTests(ApiFactory factory) : IClassFixture<ApiFacto
         }
     }
 
+    [Fact]
+    public void Configured_environment_takes_its_site_from_settings_and_keeps_its_connection()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"vsd-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            var store = new FileDataverseSettingsStore(path, new ReversingProtector());
+            var options = new DataverseOptions();
+            options.Environments["prod"] = new DataverseEnvironmentOptions
+            {
+                Url = "https://prod.crm.dynamics.com", ClientId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", ClientSecret = "config-secret",
+            };
+            var envs = new DataverseEnvironments(Options.Create(options), store);
+            var site = Guid.NewGuid();
+            store.Upsert(new SavedDataverseEnvironment { Name = "prod", Url = "", ClientId = "", PowerPagesSiteId = site, PowerPagesSiteName = "Prod portal" });
+
+            var o = envs.GetOptions("prod")!;
+            Assert.Equal(site, o.PowerPagesSiteId);
+            Assert.Equal("Prod portal", o.PowerPagesSiteName);
+            Assert.Equal("https://prod.crm.dynamics.com", o.Url);
+            Assert.Equal("config-secret", o.ClientSecret);
+            Assert.Equal("config", envs.List().Single(e => e.Name == "prod").Source);
+            Assert.Null(options.Environments["prod"].PowerPagesSiteId); // configuration itself is untouched
+
+            store.Delete("prod");
+            Assert.Null(envs.GetOptions("prod")!.PowerPagesSiteId);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private sealed class ReversingProtector : ISecretProtector
     {
         public string Protect(string plaintext) => "enc:" + new string(plaintext.Reverse().ToArray());

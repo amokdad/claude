@@ -57,8 +57,8 @@ public static partial class DataverseSettingsEndpoints
         });
 
         g.MapDelete("/environments/{name}", (string name, IDataverseSettingsStore store, DataverseEnvironments envs) =>
-            store.Delete(name) ? Results.NoContent()
-            : envs.IsConfigName(name) ? Results.Problem($"'{name}' comes from configuration and cannot be deleted here.", statusCode: 409)
+            envs.IsConfigName(name) ? Results.Problem($"'{name}' comes from configuration and cannot be deleted here.", statusCode: 409)
+            : store.Delete(name) ? Results.NoContent()
             : Results.NotFound());
 
         // Power Pages sites of an environment, and the one Deploy pushes portal content to.
@@ -72,11 +72,21 @@ public static partial class DataverseSettingsEndpoints
 
         g.MapPut("/environments/{name}/site", (string name, SiteInput body, IDataverseSettingsStore store, DataverseEnvironments envs) =>
         {
+            if (envs.IsConfigName(name))
+            {
+                // Configured environments stay read-only; only the site choice is saved here, on top of configuration.
+                if (envs.GetOptions(name) is not { IsConfigured: true, IsSample: false })
+                    return Results.Problem($"'{name}' has no Power Pages sites to choose from.", statusCode: 409);
+                if (body.SiteId is null) store.Delete(name);
+                else store.Upsert(new SavedDataverseEnvironment
+                {
+                    Name = name, Url = "", ClientId = "",
+                    PowerPagesSiteId = body.SiteId, PowerPagesSiteName = Blank(body.SiteName), UpdatedAt = DateTimeOffset.UtcNow,
+                });
+                return Results.Ok(View(name, store, envs));
+            }
             var existing = store.Get(name);
-            if (existing is null)
-                return envs.IsConfigName(name)
-                    ? Results.Problem($"'{name}' comes from configuration: set Dataverse:Environments:{name}:PowerPagesSiteId there.", statusCode: 409)
-                    : Results.NotFound();
+            if (existing is null) return Results.NotFound();
             store.Upsert(existing with
             {
                 PowerPagesSiteId = body.SiteId,
