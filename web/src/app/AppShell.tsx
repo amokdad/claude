@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { NavLink, Outlet } from 'react-router';
 import {
   Button,
   Divider,
   makeStyles,
   MessageBar,
+  Switch,
   MessageBarBody,
   mergeClasses,
   shorthands,
@@ -13,8 +14,6 @@ import {
   Tooltip,
 } from '@fluentui/react-components';
 import {
-  ArrowLeftRegular,
-  ArrowRightRegular,
   bundleIcon,
   LocalLanguageRegular,
   PanelLeftContractRegular,
@@ -33,6 +32,10 @@ import { useThemeMode } from '@/shared/theme';
 import { AiProvider } from '@/features/ai/AiContext';
 import { AiPanel } from '@/features/ai/AiPanel';
 import { AskAiButton } from '@/features/ai/AskAiButton';
+import { GuideProvider, useGuide } from '@/features/guide/GuideContext';
+import { GuideNav } from '@/features/guide/GuideNav';
+import { GuideStepBar, GuideStepFooter } from '@/features/guide/StepBar';
+import { G, tr } from '@/features/guide/strings';
 
 const Settings = bundleIcon(SettingsFilled, SettingsRegular);
 
@@ -131,15 +134,7 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalL,
   },
-  footer: {
-    display: 'flex',
-    justifyContent: 'flex-end',
-    marginBlockStart: 'auto',
-    paddingBlockStart: tokens.spacingVerticalL,
-    borderBlockStartWidth: '1px',
-    borderBlockStartStyle: 'solid',
-    borderBlockStartColor: tokens.colorNeutralStroke2,
-  },
+  guideSwitch: { paddingInline: tokens.spacingHorizontalXS, whiteSpace: 'nowrap' },
 });
 
 /** Product mark: three connected steps on the brand tile. */
@@ -171,11 +166,20 @@ const readCollapsed = () => {
 };
 
 export function AppShell() {
+  return (
+    <AiProvider>
+      <GuideProvider>
+        <Shell />
+      </GuideProvider>
+    </AiProvider>
+  );
+}
+
+function Shell() {
   const s = useStyles();
+  const { guided, setGuided } = useGuide();
   const { lang, setLang } = useDefinition();
   const { mode, setMode } = useThemeMode();
-  const location = useLocation();
-  const navigate = useNavigate();
   const [error, setError] = useState<string>();
   const [collapsed, setCollapsedState] = useState(readCollapsed);
   const setCollapsed = (v: boolean) => {
@@ -188,9 +192,6 @@ export function AppShell() {
   };
   const ar = lang === 'ar';
   const L = (en: string, arText: string) => (ar ? arText : en);
-  const current = TABS.findIndex((tab) => location.pathname.startsWith(`/${tab.id}`));
-  const next = current >= 0 && current < TABS.length - 1 ? TABS[current + 1] : undefined;
-  const NextIcon = ar ? ArrowLeftRegular : ArrowRightRegular;
   // The collapse arrow points toward the sidebar edge in both directions.
   const CollapseIcon = collapsed ? (ar ? PanelRightExpandRegular : PanelLeftExpandRegular) : ar ? PanelRightContractRegular : PanelLeftContractRegular;
 
@@ -216,10 +217,10 @@ export function AppShell() {
   ];
 
   return (
-    <AiProvider>
+    <>
       <div className={s.root}>
         <header className={s.header}>
-          <NavLink to="/journey" className={s.brand} aria-label={L('Visual Service Designer', 'مصمم الخدمات')}>
+          <NavLink to="/guide" className={s.brand} aria-label={L('Visual Service Designer', 'مصمم الخدمات')}>
             <Mark />
             <Text weight="semibold" size={400} className={s.brandName}>
               {L('Service Designer', 'مصمم الخدمات')}
@@ -239,6 +240,9 @@ export function AppShell() {
         </header>
 
         <aside className={mergeClasses(s.side, collapsed && s.sideCollapsed)}>
+          {guided ? (
+            <GuideNav collapsed={collapsed} />
+          ) : (
           <nav className={s.nav} aria-label="Designer sections">
             {groups.map((g) => (
               <div key={g.id} className={s.nav} role="group" aria-label={ar ? g.ar : g.en}>
@@ -249,7 +253,13 @@ export function AppShell() {
               </div>
             ))}
           </nav>
+          )}
           <div className={s.sideFoot}>
+            {!collapsed && (
+              <Tooltip content={tr(G.guidedHint, lang)} relationship="description">
+                <Switch className={s.guideSwitch} checked={guided} onChange={(_, d) => setGuided(d.checked)} label={tr(G.guided, lang)} />
+              </Tooltip>
+            )}
             <nav className={s.nav} aria-label={L('App', 'التطبيق')}>
               {item({ id: 'settings', icon: <Settings />, activeIcon: <Settings filled />, text: L('Settings', 'الإعدادات') })}
             </nav>
@@ -265,17 +275,12 @@ export function AppShell() {
               <MessageBarBody>{error}</MessageBarBody>
             </MessageBar>
           )}
+          <GuideStepBar />
           <Outlet />
-          {next && (
-            <div className={s.footer}>
-              <Button appearance="primary" icon={<NextIcon />} iconPosition="after" onClick={() => navigate(`/${next.id}`)}>
-                {ar ? `التالي: ${next.label.ar}` : `Next: ${next.label.en}`}
-              </Button>
-            </div>
-          )}
+          <GuideStepFooter />
         </main>
         <AiPanel />
       </div>
-    </AiProvider>
+    </>
   );
 }
