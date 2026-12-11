@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Optional AI assistant (Azure OpenAI): settings, chat client, JSON patch, schema check, assistant. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vsd.Domain\Vsd.Domain.csproj" />
+    <ProjectReference Include="..\Vsd.Compiler\Vsd.Compiler.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\schema\service-definition.schema.json" LogicalName="Vsd.Ai.service-definition.schema.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vsd.Tests" />
+  </ItemGroup>
+</Project>
