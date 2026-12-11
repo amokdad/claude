@@ -54,9 +54,19 @@ const useStyles = makeStyles({
     alignItems: 'start',
     minHeight: 0,
     overflowX: 'auto',
+    // Below ~1600px the three panes get cramped: keep builder and properties side by side, preview underneath.
+    '@media (max-width: 1640px)': { gridTemplateColumns: 'minmax(420px, 1.4fr) minmax(300px, 1fr)' },
+    '@media (max-width: 1000px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
   },
+  preview: { '@media (max-width: 1640px)': { gridColumn: '1 / -1', position: 'static' } },
   pane: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS, minWidth: 0 },
-  props: { background: tokens.colorNeutralBackground1, border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge, padding: tokens.spacingVerticalM },
+  props: {
+    background: tokens.colorNeutralBackground1,
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    borderRadius: tokens.borderRadiusXLarge,
+    boxShadow: tokens.shadow2,
+    padding: tokens.spacingHorizontalL,
+  },
   sticky: { position: 'sticky', top: 0 },
   empty: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS, alignItems: 'start', padding: tokens.spacingVerticalXL },
   issues: { margin: 0, paddingInlineStart: tokens.spacingHorizontalL, fontSize: tokens.fontSizeBase200 },
@@ -263,7 +273,7 @@ export function FormsPage() {
               )}
             </div>
 
-            <div className={mergeClasses(s.pane, s.sticky)}>
+            <div className={mergeClasses(s.pane, s.sticky, s.preview)}>
               <PreviewPane
                 definition={definition}
                 step={step}

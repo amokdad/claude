@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Badge, makeStyles, MessageBar, MessageBarBody, Text, tokens } from '@fluentui/react-components';
 import { useDefinition } from '@/state/DefinitionContext';
 import { PageHeader } from '@/shared/PageHeader';
+import { EmptyState } from '@/shared/States';
+import { PlayRegular } from '@fluentui/react-icons';
 import { SampleForm } from './SampleForm';
 import { TraceTimeline, formatTime } from './TraceTimeline';
 import { PathMap } from './PathMap';
@@ -12,11 +14,18 @@ import type { SimulationResult, TraceEntry } from './types';
 import type { PathHighlight } from './pathFlow';
 
 const useStyles = makeStyles({
-  layout: { display: 'grid', gridTemplateColumns: '340px minmax(0, 1fr)', gap: tokens.spacingHorizontalM, alignItems: 'start' },
+  layout: {
+    display: 'grid',
+    gridTemplateColumns: '340px minmax(0, 1fr)',
+    gap: tokens.spacingHorizontalL,
+    alignItems: 'start',
+    '@media (max-width: 900px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+  },
   card: {
     border: `1px solid ${tokens.colorNeutralStroke2}`,
-    borderRadius: tokens.borderRadiusLarge,
-    padding: tokens.spacingHorizontalM,
+    borderRadius: tokens.borderRadiusXLarge,
+    boxShadow: tokens.shadow2,
+    padding: tokens.spacingHorizontalL,
     background: tokens.colorNeutralBackground1,
     display: 'flex',
     flexDirection: 'column',
@@ -110,7 +119,11 @@ export function SimulatePage() {
               </MessageBarBody>
             </MessageBar>
           )}
-          {!result && !error && <Text className={s.muted}>{L(UI.empty)}</Text>}
+          {!result && !error && (
+            <EmptyState icon={<PlayRegular />} title={lang === 'ar' ? 'لم تبدأ المحاكاة بعد' : 'No run yet'}>
+              {L(UI.empty)}
+            </EmptyState>
+          )}
           {result && status && (
             <>
               <div className={s.summary}>

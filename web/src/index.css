@@ -1,2 +1,60 @@
 html, body, #root { height: 100%; margin: 0; }
-body { font-family: 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', 'Noto Sans Arabic', sans-serif; }
+body {
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', 'Noto Sans Arabic', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+:root[data-theme='dark'] body { background: #121318; }
+
+/* Arabic reads better a touch larger and with Arabic-first fonts. */
+:root[lang='ar'] body,
+:root[lang='ar'] .fui-FluentProvider {
+  font-family: 'Segoe UI', 'Noto Sans Arabic', 'Tahoma', sans-serif;
+}
+
+/* Fluent tokens are CSS variables on the provider, so shared surfaces can follow the theme here. */
+.fui-FluentProvider .fui-TableHeaderCell {
+  color: var(--colorNeutralForeground3);
+  font-weight: var(--fontWeightSemibold);
+}
+.fui-FluentProvider .fui-TableHeader .fui-TableRow { border-block-end-color: var(--colorNeutralStroke1); }
+.fui-FluentProvider .fui-MessageBar { border-radius: var(--borderRadiusLarge); }
+
+/* Journey and simulation canvases (React Flow) mapped onto Fluent tokens, light and dark. */
+.fui-FluentProvider .react-flow {
+  --xy-background-color-default: var(--colorNeutralBackground1);
+  --xy-background-pattern-dots-color-default: var(--colorNeutralStroke1);
+  --xy-edge-stroke-default: var(--colorNeutralForeground4);
+  --xy-edge-stroke-width-default: 1.5;
+  --xy-edge-stroke-selected-default: var(--colorBrandStroke1);
+  --xy-connectionline-stroke-default: var(--colorBrandStroke1);
+  --xy-edge-label-background-color-default: var(--colorNeutralBackground1);
+  --xy-edge-label-color-default: var(--colorNeutralForeground2);
+  --xy-handle-background-color-default: var(--colorBrandBackground);
+  --xy-handle-border-color-default: var(--colorNeutralBackground1);
+  --xy-controls-button-background-color-default: var(--colorNeutralBackground1);
+  --xy-controls-button-background-color-hover-default: var(--colorNeutralBackground1Hover);
+  --xy-controls-button-color-default: var(--colorNeutralForeground2);
+  --xy-controls-button-color-hover-default: var(--colorNeutralForeground1);
+  --xy-controls-button-border-color-default: var(--colorNeutralStroke2);
+  --xy-controls-box-shadow-default: var(--shadow4);
+  --xy-minimap-background-color-default: var(--colorNeutralBackground2);
+  --xy-minimap-mask-background-color-default: color-mix(in srgb, var(--colorNeutralBackground3) 70%, transparent);
+  --xy-minimap-node-background-color-default: var(--colorNeutralStroke1);
+  --xy-selection-background-color-default: color-mix(in srgb, var(--colorBrandBackground) 8%, transparent);
+  --xy-selection-border-default: 1px dashed var(--colorBrandStroke1);
+  --xy-attribution-background-color-default: transparent;
+  --xy-node-background-color-default: transparent;
+  --xy-node-border-default: none;
+  --xy-node-boxshadow-selected-default: none;
+  --xy-node-boxshadow-hover-default: none;
+  --xy-node-color-default: var(--colorNeutralForeground1);
+}
+.fui-FluentProvider .react-flow__controls { border-radius: var(--borderRadiusMedium); overflow: hidden; }
+.fui-FluentProvider .react-flow__minimap { border-radius: var(--borderRadiusMedium); overflow: hidden; box-shadow: var(--shadow4); }
+.fui-FluentProvider .react-flow__handle { width: 9px; height: 9px; border-width: 2px; }
+.fui-FluentProvider .react-flow__edge-textbg { rx: 4; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }
+}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Background,
+  BackgroundVariant,
   Controls,
   MiniMap,
   ReactFlow,
@@ -12,7 +13,8 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Badge, Button, makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Text, tokens } from '@fluentui/react-components';
-import { AddRegular } from '@fluentui/react-icons';
+import { AddRegular, CursorClickRegular } from '@fluentui/react-icons';
+import { EmptyState } from '@/shared/States';
 import type { StepType } from '@/generated/serviceDefinition';
 import { useDefinition } from '@/state/DefinitionContext';
 import { PageHeader } from '@/shared/PageHeader';
@@ -31,20 +33,34 @@ import { issuesFor, validateJourney, type JourneyIssue } from './validate';
 const nodeTypes: NodeTypes = { step: StepNode, lane: LaneNode };
 
 const useStyles = makeStyles({
-  layout: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 380px', gap: tokens.spacingHorizontalM, marginBlockStart: tokens.spacingVerticalM },
+  layout: {
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) 380px',
+    gap: tokens.spacingHorizontalL,
+    '@media (max-width: 1100px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+  },
   main: { display: 'flex', flexDirection: 'column', gap: tokens.spacingVerticalS, minWidth: 0 },
-  canvas: { border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusLarge, height: '620px' },
+  canvas: {
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    borderRadius: tokens.borderRadiusXLarge,
+    background: tokens.colorNeutralBackground1,
+    boxShadow: tokens.shadow2,
+    overflow: 'hidden',
+    height: 'clamp(520px, calc(100vh - 290px), 760px)',
+  },
   inspector: {
     border: `1px solid ${tokens.colorNeutralStroke2}`,
-    borderRadius: tokens.borderRadiusLarge,
-    padding: tokens.spacingHorizontalM,
-    maxHeight: '620px',
+    borderRadius: tokens.borderRadiusXLarge,
+    background: tokens.colorNeutralBackground1,
+    boxShadow: tokens.shadow2,
+    padding: tokens.spacingHorizontalL,
+    maxHeight: 'clamp(520px, calc(100vh - 290px), 760px)',
     overflowY: 'auto',
     overflowX: 'hidden',
     '& .fui-Input, & .fui-Select': { minWidth: '0', width: '100%' },
     '& .fui-Field': { minWidth: '0' },
   },
-  issues: { maxHeight: '200px', overflowY: 'auto' },
+  issues: { maxHeight: '200px', overflowY: 'auto', borderRadius: tokens.borderRadiusLarge },
   legend: { display: 'flex', gap: tokens.spacingHorizontalM, color: tokens.colorNeutralForeground3, flexWrap: 'wrap' },
 });
 
@@ -182,10 +198,11 @@ export function JourneyPage() {
               onPaneClick={() => setSelection(undefined)}
               deleteKeyCode={['Backspace', 'Delete']}
               fitView
+              fitViewOptions={{ padding: 0.06 }}
               minZoom={0.2}
             >
-              <Background />
-              <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'lane' ? 'transparent' : '#c8c6c4')} />
+              <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
+              <MiniMap pannable zoomable nodeColor={(n) => (n.type === 'lane' ? 'transparent' : 'var(--colorBrandStroke2)')} />
               <Controls />
             </ReactFlow>
           </div>
@@ -224,7 +241,9 @@ export function JourneyPage() {
               onDeleted={() => setSelection(undefined)}
             />
           ) : (
-            <Text>{L('Select a step or transition, or add a step.', 'اختر خطوة أو انتقالاً، أو أضف خطوة.', lang)}</Text>
+            <EmptyState icon={<CursorClickRegular />} title={L('Nothing selected', 'لا يوجد تحديد', lang)}>
+              {L('Select a step or transition, or add a step.', 'اختر خطوة أو انتقالاً، أو أضف خطوة.', lang)}
+            </EmptyState>
           )}
         </aside>
       </div>

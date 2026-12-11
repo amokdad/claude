@@ -29,6 +29,12 @@ describe('App shell', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(tab.label.en);
   });
 
+  it('keeps Settings and the theme switch in the shell', () => {
+    renderAt('/journey');
+    expect(screen.getByRole('navigation', { name: 'App' })).toHaveTextContent('Settings');
+    expect(screen.getByRole('button', { name: 'Dark theme' })).toBeInTheDocument();
+  });
+
   it('redirects / to journey', () => {
     renderAt('/');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Journey');
