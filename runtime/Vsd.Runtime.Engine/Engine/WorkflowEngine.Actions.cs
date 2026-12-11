@@ -307,7 +307,16 @@ namespace Vsd.Runtime.Engine.Engine
             if (string.IsNullOrEmpty(template) || template.IndexOf("{{", StringComparison.Ordinal) < 0) return template;
             var rules = Rules;
             return System.Text.RegularExpressions.Regex.Replace(template, @"\{\{\s*([A-Za-z0-9_.]+)\s*\}\}",
-                m => RuleValues.ToText(rules.Resolve(m.Groups[1].Value)) ?? "");
+                m =>
+                {
+                    var path = m.Groups[1].Value;
+                    var text = RuleValues.ToText(rules.Resolve(path));
+                    // A case created in the back office has no form data: use the field's bound column on the case.
+                    if (string.IsNullOrEmpty(text) && path.StartsWith("form.", StringComparison.Ordinal)
+                        && Model.FieldColumns.TryGetValue(path.Substring(5), out var column))
+                        text = RuleValues.ToText(rules.Resolve("case." + column));
+                    return text ?? "";
+                });
         }
 
         private static void AddText(List<string> list, string value)

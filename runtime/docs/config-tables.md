@@ -54,6 +54,9 @@ two solution-aware cloud flows (`api/src/Vsd.Infrastructure/Deployment/Dataverse
 | **VSD: process due timers** | Recurrence, every 5 minutes | Calls the custom API `vsd_ProcessDueTimers` (up to 50 due cases per call): SLA warnings and breaches, timer steps, boundary timers, join timeouts |
 | **VSD: send notifications** | Row added to `vsd_actionrequest` with `vsd_type = notify` | Sends the payload's `email` with Office 365 Outlook, POSTs each `sms` number to the SMS gateway, then sets `vsd_status` to `succeeded` (with `vsd_response` = delivered channels and warnings) or `failed` |
 
+Timers therefore fire up to 5 minutes after they are due (proved on Dev: a 3-minute timer step and a 2-minute SLA breach
+fired on the next runs). Fine for SLAs in hours or days; keep timer steps no shorter than that.
+
 They use two connection references, **VSD runtime: Dataverse** (`vsd_runtime_dataverse`) and **VSD runtime: Office 365
 Outlook** (`vsd_runtime_outlook`). A connection is a sign-in only a person can give, so:
 
@@ -78,7 +81,7 @@ Notifications send from the mailbox of the Outlook connection. The engine prepar
   of type `email` / `phone` (`form.<id>`, then the binding path, then `case.<column>`), else the submitter (contact,
   then systemuser).
 - **Text**: `notify.subject` / `notify.body` per language with `{{path}}` placeholders (`form.*`, `case.*`, `var.*`,
-  `step.<id>.*`); without them, "<service name>: <action name>" and a status line, in English and Arabic.
+  `step.<id>.*`; an empty `form.<id>` falls back to the field's bound column on the case); without them, "<service name>: <action name>" and a status line, in English and Arabic.
 - **SMS is pluggable**: set environment variable `vsd_smswebhookurl` (created by the deploy) to any HTTPS endpoint that
   accepts `{ "to", "text", "caseId", "actionRequestId" }` (an SMS provider, Azure Communication Services behind a
   Function, a Logic App). Empty means SMS is reported under `warnings`.

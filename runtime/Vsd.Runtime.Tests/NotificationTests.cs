@@ -49,6 +49,20 @@ namespace Vsd.Runtime.Tests
         }
 
         [Fact]
+        public void Form_placeholders_fall_back_to_the_bound_case_column()
+        {
+            var host = new Host(Samples.TradeLicense(json =>
+            {
+                var receipt = ((List<object>)json["actions"]).Cast<Dictionary<string, object>>().Single(a => (string)a["id"] == "notifyReceipt");
+                ((Dictionary<string, object>)receipt["notify"])["subject"] = Samples.Obj(("en", "Employees: {{form.employees}}"));
+            }));
+            var data = Samples.Data();
+            data["case"] = new Dictionary<string, object> { ["vsd_employees"] = 12.0 };
+            host.Runtime.StartCase("c1", "tradeLicenseRenewal", null, "applicant-1", data, "submitted", "applicant-1");
+            Assert.Equal("Employees: 12", host.Gateway.Notifications.Single(x => x.ActionId == "notifyReceipt").RenderedSubject["en"]);
+        }
+
+        [Fact]
         public void Users_with_an_email_in_the_definition_get_it_others_are_looked_up_in_Dataverse()
         {
             var omar = Guid.NewGuid();

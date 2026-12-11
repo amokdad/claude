@@ -39,6 +39,8 @@ namespace Vsd.Runtime.Engine.Definition
         public Dictionary<string, object> Name;
         /// <summary>Applicant contact fields found on the forms (type email / phone): field id + bound column.</summary>
         public List<ContactFieldModel> ContactFields = new List<ContactFieldModel>();
+        /// <summary>Form field id → bound column, so form.&lt;id&gt; placeholders can fall back to case.&lt;column&gt;.</summary>
+        public Dictionary<string, string> FieldColumns = new Dictionary<string, string>(StringComparer.Ordinal);
         /// <summary>Request-number column of the case table (same rule as the compiler's ServiceIndex.CaseNumberColumn).</summary>
         public string CaseNumberColumn;
 
@@ -253,6 +255,9 @@ namespace Vsd.Runtime.Engine.Definition
                 foreach (var section in J.Objs(form, "sections"))
                     foreach (var field in J.Objs(section, "fields"))
                     {
+                        var fieldId = J.Str(field, "id");
+                        var column = J.Str(J.Obj(field, "binding"), "column");
+                        if (fieldId != null && column != null && !m.FieldColumns.ContainsKey(fieldId)) m.FieldColumns[fieldId] = column;
                         var type = J.Str(field, "type");
                         if (type != "email" && type != "phone") continue;
                         var id = J.Str(field, "id");
