@@ -183,7 +183,8 @@ export function AiPanel() {
     setNotice(tr(S.applied, lang));
     if (pageOverride === 'new') {
       setPageOverride(undefined);
-      navigate('/journey');
+      // The guided overview shows what the draft covers and what is still missing.
+      navigate('/guide');
     }
   };
 
