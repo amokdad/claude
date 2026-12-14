@@ -1,0 +1,134 @@
+/* Al Meezan redesign tokens. Roles and rules: see DESIGN.md in this folder.
+   Load after /assets/css/styles.css. */
+
+:root {
+  /* Color: surfaces and neutrals */
+  --mz-bg: #fbfaf7;
+  --mz-surface: #ffffff;
+  --mz-surface-sunken: #f6f3ec;
+  --mz-surface-tint: #eef3f6;
+  --mz-border: #dad4c8;
+  --mz-border-strong: #8c8473;
+  --mz-text: #1f2529;
+  --mz-text-muted: #566068;
+
+  /* Color: brand */
+  --mz-primary: #0d4261;
+  --mz-primary-hover: #0a3550;
+  --mz-secondary: #3d6881;
+  --mz-on-primary: #ffffff;
+  --mz-on-primary-muted: #cfd9df;
+  --mz-accent: #8a1538;
+  --mz-dune: #a3937d;
+
+  /* Color: status */
+  --mz-success: #1f6b33;
+  --mz-success-bg: #eaf5ec;
+  --mz-warning: #8a5a14;
+  --mz-warning-bg: #fdf4e3;
+  --mz-danger: #b3261e;
+  --mz-danger-bg: #fdeceb;
+  --mz-info: #1a5fa8;
+  --mz-info-bg: #eaf2fb;
+
+  /* Typography */
+  --mz-font: 'Lusail Plus', Tahoma, Arial, sans-serif;
+  --mz-weight-regular: 400;
+  --mz-weight-medium: 500;
+  --mz-weight-bold: 700;
+
+  --mz-text-xs: 0.875rem;
+  --mz-text-sm: 1rem;
+  --mz-text-md: 1.125rem;
+  --mz-text-lg: 1.375rem;
+  --mz-text-xl: 1.75rem;
+  --mz-text-2xl: 2.25rem;
+  --mz-text-3xl: 3rem;
+
+  --mz-leading-xs: 1.5;
+  --mz-leading-sm: 1.6;
+  --mz-leading-md: 1.9;
+  --mz-leading-lg: 1.5;
+  --mz-leading-xl: 1.4;
+  --mz-leading-2xl: 1.3;
+  --mz-leading-3xl: 1.2;
+
+  --mz-measure: 72ch;
+
+  /* Spacing */
+  --mz-space-1: 0.25rem;
+  --mz-space-2: 0.5rem;
+  --mz-space-3: 0.75rem;
+  --mz-space-4: 1rem;
+  --mz-space-5: 1.5rem;
+  --mz-space-6: 2rem;
+  --mz-space-7: 3rem;
+  --mz-space-8: 4rem;
+  --mz-space-9: 6rem;
+
+  --mz-container: 75rem;
+  --mz-gutter: var(--mz-space-5);
+  --mz-section-gap: var(--mz-space-8);
+  --mz-sidebar: 17.5rem;
+  --mz-control-height: 2.75rem;
+  --mz-search-height: 3.5rem;
+
+  /* Shape and depth */
+  --mz-radius-sm: 0.25rem;
+  --mz-radius-md: 0.5rem;
+  --mz-radius-lg: 0.75rem;
+  --mz-shadow-raised: 0 1px 3px rgba(13, 66, 97, 0.08);
+  --mz-shadow-overlay: 0 8px 24px rgba(13, 66, 97, 0.14);
+  --mz-focus-ring: 0 0 0 2px var(--mz-surface), 0 0 0 5px var(--mz-secondary);
+
+  /* Bridge: the current site's variable names, pointed at the new values,
+     so existing pages pick up the palette before they are rebuilt. */
+  --moj-primary-color: var(--mz-secondary);
+  --moj-primaryLight-color: var(--mz-secondary);
+  --moj-navy-color: var(--mz-primary);
+  --moj-secondary-color: var(--mz-accent);
+  --moj-secondary-dark-color: var(--mz-accent);
+  --moj-text-color: var(--mz-text);
+  --moj-light-color: var(--mz-surface-sunken);
+  --moj-bg-light: var(--mz-bg);
+  --moj-gold-border: var(--mz-dune);
+  --moj-duneLight-color: var(--mz-border);
+  --moj-dunemid-color: var(--mz-border);
+  --moj-dunemidAsh-color: var(--mz-surface-sunken);
+  --moj-ash-color: var(--mz-surface-sunken);
+  --moj-lightGray-color: var(--mz-border);
+  --moj-red-color: var(--mz-danger);
+  --moj-redLight-color: var(--mz-danger-bg);
+  --moj-success-color: var(--mz-success);
+  --moj-successLight-color: var(--mz-success-bg);
+  --moj-yellow-color: var(--mz-warning);
+  --moj-yellowLight-color: var(--mz-warning-bg);
+  --moj-blue-color: var(--mz-info);
+  --moj-blueLight-color: var(--mz-info-bg);
+  --moj-navyMid-trans: var(--mz-on-primary-muted);
+  --card-radius: var(--mz-radius-lg);
+  --btn-radius: var(--mz-radius-md);
+}
+
+@media (max-width: 575.98px) {
+  :root {
+    --mz-gutter: var(--mz-space-4);
+    --mz-section-gap: var(--mz-space-7);
+    --mz-text-3xl: 2.25rem;
+    --mz-text-2xl: 1.75rem;
+    --mz-text-xl: 1.5rem;
+  }
+}
+
+body {
+  background: var(--mz-bg);
+  color: var(--mz-text);
+  font-family: var(--mz-font);
+  font-size: var(--mz-text-sm);
+  line-height: var(--mz-leading-sm);
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--mz-focus-ring);
+}
