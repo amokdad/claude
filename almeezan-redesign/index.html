@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>الميزان: نموذج تصميمي للصفحة الرئيسية</title>
+    <meta
+      name="description"
+      content="نموذج تصميمي للصفحة الرئيسية لبوابة الميزان القانونية. المحتوى تجريبي."
+    />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="home.css" />
+  </head>
+  <body>
+    <!-- Icons: Bootstrap Icons 1.11.3 (MIT) -->
+    <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-arrow-left" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M15 8a.5.5 0 0 0-.5-.5H2.707l3.147-3.146a.5.5 0 1 0-.708-.708l-4 4a.5.5 0 0 0 0 .708l4 4a.5.5 0 0 0 .708-.708L2.707 8.5H14.5A.5.5 0 0 0 15 8"/></symbol>
+      <symbol id="i-bank" viewBox="0 0 16 16"><path d="m8 0 6.61 3h.89a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5H15v7a.5.5 0 0 1 .485.38l.5 2a.498.498 0 0 1-.485.62H.5a.498.498 0 0 1-.485-.62l.5-2A.5.5 0 0 1 1 13V6H.5a.5.5 0 0 1-.5-.5v-2A.5.5 0 0 1 .5 3h.89zM3.777 3h8.447L8 1zM2 6v7h1V6zm2 0v7h2.5V6zm3.5 0v7h1V6zm2 0v7H12V6zM13 6v7h1V6zm2-1V4H1v1zm-.39 9H1.39l-.25 1h13.72z"/></symbol>
+      <symbol id="i-book" viewBox="0 0 16 16"><path d="M1 2.828c.885-.37 2.154-.769 3.388-.893 1.33-.134 2.458.063 3.112.752v9.746c-.935-.53-2.12-.603-3.213-.493-1.18.12-2.37.461-3.287.811zm7.5-.141c.654-.689 1.782-.886 3.112-.752 1.234.124 2.503.523 3.388.893v9.923c-.918-.35-2.107-.692-3.287-.81-1.094-.111-2.278-.039-3.213.492zM8 1.783C7.015.936 5.587.81 4.287.94c-1.514.153-3.042.672-3.994 1.105A.5.5 0 0 0 0 2.5v11a.5.5 0 0 0 .707.455c.882-.4 2.303-.881 3.68-1.02 1.409-.142 2.59.087 3.223.877a.5.5 0 0 0 .78 0c.633-.79 1.814-1.019 3.222-.877 1.378.139 2.8.62 3.681 1.02A.5.5 0 0 0 16 13.5v-11a.5.5 0 0 0-.293-.455c-.952-.433-2.48-.952-3.994-1.105C10.413.809 8.985.936 8 1.783"/></symbol>
+      <symbol id="i-bookmark" viewBox="0 0 16 16"><path d="M2 2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v13.5a.5.5 0 0 1-.777.416L8 13.101l-5.223 2.815A.5.5 0 0 1 2 15.5zm2-1a1 1 0 0 0-1 1v12.566l4.723-2.482a.5.5 0 0 1 .554 0L13 14.566V2a1 1 0 0 0-1-1z"/></symbol>
+      <symbol id="i-box-arrow-in-right" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M6 3.5a.5.5 0 0 1 .5-.5h8a.5.5 0 0 1 .5.5v9a.5.5 0 0 1-.5.5h-8a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 0-1 0v2A1.5 1.5 0 0 0 6.5 14h8a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 14.5 2h-8A1.5 1.5 0 0 0 5 3.5v2a.5.5 0 0 0 1 0z"/> <path fill-rule="evenodd" d="M11.854 8.354a.5.5 0 0 0 0-.708l-3-3a.5.5 0 1 0-.708.708L10.293 7.5H1.5a.5.5 0 0 0 0 1h8.793l-2.147 2.146a.5.5 0 0 0 .708.708z"/></symbol>
+      <symbol id="i-building" viewBox="0 0 16 16"><path d="M4 2.5a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5zm3 0a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5zm3.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5zM4 5.5a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5zM7.5 5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5zm2.5.5a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5zM4.5 8a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5zm2.5.5a.5.5 0 0 1 .5-.5h1a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-.5.5h-1a.5.5 0 0 1-.5-.5zm3.5-.5a.5.5 0 0 0-.5.5v1a.5.5 0 0 0 .5.5h1a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5z"/> <path d="M2 1a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1zm11 0H3v14h3v-2.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5V15h3z"/></symbol>
+      <symbol id="i-check-circle" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/> <path d="m10.97 4.97-.02.022-3.473 4.425-2.093-2.094a.75.75 0 0 0-1.06 1.06L6.97 11.03a.75.75 0 0 0 1.079-.02l3.992-4.99a.75.75 0 0 0-1.071-1.05"/></symbol>
+      <symbol id="i-chevron-left" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M11.354 1.646a.5.5 0 0 1 0 .708L5.707 8l5.647 5.646a.5.5 0 0 1-.708.708l-6-6a.5.5 0 0 1 0-.708l6-6a.5.5 0 0 1 .708 0"/></symbol>
+      <symbol id="i-file-earmark-text" viewBox="0 0 16 16"><path d="M5.5 7a.5.5 0 0 0 0 1h5a.5.5 0 0 0 0-1zM5 9.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m0 2a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1-.5-.5"/> <path d="M9.5 0H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4.5zm0 1v2A1.5 1.5 0 0 0 11 4.5h2V14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1z"/></symbol>
+      <symbol id="i-globe2" viewBox="0 0 16 16"><path d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8m7.5-6.923c-.67.204-1.335.82-1.887 1.855q-.215.403-.395.872c.705.157 1.472.257 2.282.287zM4.249 3.539q.214-.577.481-1.078a7 7 0 0 1 .597-.933A7 7 0 0 0 3.051 3.05q.544.277 1.198.49zM3.509 7.5c.036-1.07.188-2.087.436-3.008a9 9 0 0 1-1.565-.667A6.96 6.96 0 0 0 1.018 7.5zm1.4-2.741a12.3 12.3 0 0 0-.4 2.741H7.5V5.091c-.91-.03-1.783-.145-2.591-.332M8.5 5.09V7.5h2.99a12.3 12.3 0 0 0-.399-2.741c-.808.187-1.681.301-2.591.332zM4.51 8.5c.035.987.176 1.914.399 2.741A13.6 13.6 0 0 1 7.5 10.91V8.5zm3.99 0v2.409c.91.03 1.783.145 2.591.332.223-.827.364-1.754.4-2.741zm-3.282 3.696q.18.469.395.872c.552 1.035 1.218 1.65 1.887 1.855V11.91c-.81.03-1.577.13-2.282.287zm.11 2.276a7 7 0 0 1-.598-.933 9 9 0 0 1-.481-1.079 8.4 8.4 0 0 0-1.198.49 7 7 0 0 0 2.276 1.522zm-1.383-2.964A13.4 13.4 0 0 1 3.508 8.5h-2.49a6.96 6.96 0 0 0 1.362 3.675c.47-.258.995-.482 1.565-.667m6.728 2.964a7 7 0 0 0 2.275-1.521 8.4 8.4 0 0 0-1.197-.49 9 9 0 0 1-.481 1.078 7 7 0 0 1-.597.933M8.5 11.909v3.014c.67-.204 1.335-.82 1.887-1.855q.216-.403.395-.872A12.6 12.6 0 0 0 8.5 11.91zm3.555-.401c.57.185 1.095.409 1.565.667A6.96 6.96 0 0 0 14.982 8.5h-2.49a13.4 13.4 0 0 1-.437 3.008M14.982 7.5a6.96 6.96 0 0 0-1.362-3.675c-.47.258-.995.482-1.565.667.248.92.4 1.938.437 3.008zM11.27 2.461q.266.502.482 1.078a8.4 8.4 0 0 0 1.196-.49 7 7 0 0 0-2.275-1.52c.218.283.418.597.597.932m-.488 1.343a8 8 0 0 0-.395-.872C9.835 1.897 9.17 1.282 8.5 1.077V4.09c.81-.03 1.577-.13 2.282-.287z"/></symbol>
+      <symbol id="i-hammer" viewBox="0 0 16 16"><path d="M9.972 2.508a.5.5 0 0 0-.16-.556l-.178-.129a5 5 0 0 0-2.076-.783C6.215.862 4.504 1.229 2.84 3.133H1.786a.5.5 0 0 0-.354.147L.146 4.567a.5.5 0 0 0 0 .706l2.571 2.579a.5.5 0 0 0 .708 0l1.286-1.29a.5.5 0 0 0 .146-.353V5.57l8.387 8.873A.5.5 0 0 0 14 14.5l1.5-1.5a.5.5 0 0 0 .017-.689l-9.129-8.63c.747-.456 1.772-.839 3.112-.839a.5.5 0 0 0 .472-.334"/></symbol>
+      <symbol id="i-highlighter" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M11.096.644a2 2 0 0 1 2.791.036l1.433 1.433a2 2 0 0 1 .035 2.791l-.413.435-8.07 8.995a.5.5 0 0 1-.372.166h-3a.5.5 0 0 1-.234-.058l-.412.412A.5.5 0 0 1 2.5 15h-2a.5.5 0 0 1-.354-.854l1.412-1.412A.5.5 0 0 1 1.5 12.5v-3a.5.5 0 0 1 .166-.372l8.995-8.07zm-.115 1.47L2.727 9.52l3.753 3.753 7.406-8.254zm3.585 2.17.064-.068a1 1 0 0 0-.017-1.396L13.18 1.387a1 1 0 0 0-1.396-.018l-.068.065zM5.293 13.5 2.5 10.707v1.586L3.707 13.5z"/></symbol>
+      <symbol id="i-journal-text" viewBox="0 0 16 16"><path d="M5 10.5a.5.5 0 0 1 .5-.5h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1-.5-.5m0-2a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m0-2a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5m0-2a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5"/> <path d="M3 0h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2v-1h1v1a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v1H1V2a2 2 0 0 1 2-2"/> <path d="M1 5v-.5a.5.5 0 0 1 1 0V5h.5a.5.5 0 0 1 0 1h-2a.5.5 0 0 1 0-1zm0 3v-.5a.5.5 0 0 1 1 0V8h.5a.5.5 0 0 1 0 1h-2a.5.5 0 0 1 0-1zm0 3v-.5a.5.5 0 0 1 1 0v.5h.5a.5.5 0 0 1 0 1h-2a.5.5 0 0 1 0-1z"/></symbol>
+      <symbol id="i-list" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M2.5 12a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5"/></symbol>
+      <symbol id="i-mortarboard" viewBox="0 0 16 16"><path d="M8.211 2.047a.5.5 0 0 0-.422 0l-7.5 3.5a.5.5 0 0 0 .025.917l7.5 3a.5.5 0 0 0 .372 0L14 7.14V13a1 1 0 0 0-1 1v2h3v-2a1 1 0 0 0-1-1V6.739l.686-.275a.5.5 0 0 0 .025-.917zM8 8.46 1.758 5.965 8 3.052l6.242 2.913z"/> <path d="M4.176 9.032a.5.5 0 0 0-.656.327l-.5 1.7a.5.5 0 0 0 .294.605l4.5 1.8a.5.5 0 0 0 .372 0l4.5-1.8a.5.5 0 0 0 .294-.605l-.5-1.7a.5.5 0 0 0-.656-.327L8 10.466zm-.068 1.873.22-.748 3.496 1.311a.5.5 0 0 0 .352 0l3.496-1.311.22.748L8 12.46z"/></symbol>
+      <symbol id="i-pencil-square" viewBox="0 0 16 16"><path d="M15.502 1.94a.5.5 0 0 1 0 .706L14.459 3.69l-2-2L13.502.646a.5.5 0 0 1 .707 0l1.293 1.293zm-1.75 2.456-2-2L4.939 9.21a.5.5 0 0 0-.121.196l-.805 2.414a.25.25 0 0 0 .316.316l2.414-.805a.5.5 0 0 0 .196-.12l6.813-6.814z"/> <path fill-rule="evenodd" d="M1 13.5A1.5 1.5 0 0 0 2.5 15h11a1.5 1.5 0 0 0 1.5-1.5v-6a.5.5 0 0 0-1 0v6a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5v-11a.5.5 0 0 1 .5-.5H9a.5.5 0 0 0 0-1H2.5A1.5 1.5 0 0 0 1 2.5z"/></symbol>
+      <symbol id="i-printer" viewBox="0 0 16 16"><path d="M2.5 8a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1"/> <path d="M5 1a2 2 0 0 0-2 2v2H2a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1v1a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-1h1a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-1V3a2 2 0 0 0-2-2zM4 3a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2H4zm1 5a2 2 0 0 0-2 2v1H2a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v-1a2 2 0 0 0-2-2zm7 2v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1"/></symbol>
+      <symbol id="i-search" viewBox="0 0 16 16"><path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1 1 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0"/></symbol>
+      <symbol id="i-x-circle" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16"/> <path d="M4.646 4.646a.5.5 0 0 1 .708 0L8 7.293l2.646-2.647a.5.5 0 0 1 .708.708L8.707 8l2.647 2.646a.5.5 0 0 1-.708.708L8 8.707l-2.646 2.647a.5.5 0 0 1-.708-.708L7.293 8 4.646 5.354a.5.5 0 0 1 0-.708"/></symbol>
+      <symbol id="i-x-lg" viewBox="0 0 16 16"><path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z"/></symbol>
+    </svg>
+
+    <a class="skip-link" href="#main" data-en="Skip to content">انتقل إلى المحتوى</a>
+
+    <p class="mock-note" data-en="Design mock-up. Sample content, not an official website.">
+      نموذج تصميمي. المحتوى تجريبي وليس موقعاً رسمياً.
+    </p>
+
+    <header class="site-header">
+      <div class="container site-header__bar">
+        <a class="brand" href="#main">
+          <span class="brand__mark" aria-hidden="true" data-en="Logo">شعار</span>
+          <span>
+            <span class="brand__name" data-en="Al Meezan">الميزان</span>
+            <span class="brand__sub" data-en="Qatar Legal Portal">البوابة القانونية القطرية</span>
+          </span>
+        </a>
+
+        <button
+          class="btn btn--quiet nav-toggle"
+          type="button"
+          aria-expanded="false"
+          aria-controls="site-nav"
+        >
+          <svg class="icon icon--open" aria-hidden="true"><use href="#i-list" /></svg>
+          <svg class="icon icon--close" aria-hidden="true"><use href="#i-x-lg" /></svg>
+          <span data-en="Menu">القائمة</span>
+        </button>
+
+        <nav class="site-nav" id="site-nav" aria-label="الرئيسية" data-en-aria-label="Main">
+          <ul class="site-nav__list">
+            <li><a class="site-nav__link" href="#types" data-en="Legislation">التشريعات</a></li>
+            <li><a class="site-nav__link" href="#types" data-en="Judgments">الأحكام</a></li>
+            <li><a class="site-nav__link" href="#types" data-en="Legal opinions">الفتاوى</a></li>
+            <li><a class="site-nav__link" href="#types" data-en="Treaties">الاتفاقيات</a></li>
+            <li>
+              <a class="site-nav__link" href="#types" data-en="Official Gazette">الجريدة الرسمية</a>
+            </li>
+          </ul>
+          <div class="site-nav__tools">
+            <button class="btn btn--quiet" type="button" id="lang-toggle" lang="en">
+              <svg class="icon" aria-hidden="true"><use href="#i-globe2" /></svg>
+              <span id="lang-toggle-label">English</span>
+            </button>
+            <a class="btn btn--secondary" href="#tools" data-en="Sign in">تسجيل الدخول</a>
+          </div>
+        </nav>
+      </div>
+      <div class="dune-band" aria-hidden="true"></div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="container hero__grid">
+          <div>
+            <h1 class="hero__title" data-en="Search the laws and judgments of the State of Qatar">
+              ابحث في تشريعات دولة قطر وأحكامها
+            </h1>
+            <p
+              class="hero__lead"
+              data-en="Laws, decrees, judgments, legal opinions and treaties, with their amendments, in one place."
+            >
+              القوانين والمراسيم والأحكام والفتاوى والاتفاقيات، بتعديلاتها، في مكان واحد.
+            </p>
+
+            <form class="search" id="search" role="search" novalidate>
+              <label class="visually-hidden" for="search-scope" data-en="Search in">ابحث في</label>
+              <select class="search__scope" id="search-scope" name="scope">
+                <option data-en="Everything">الكل</option>
+                <option data-en="Legislation">التشريعات</option>
+                <option data-en="Judgments">الأحكام</option>
+                <option data-en="Legal opinions">الفتاوى</option>
+                <option data-en="Treaties">الاتفاقيات</option>
+              </select>
+              <label class="visually-hidden" for="search-q" data-en="Search terms">
+                كلمات البحث
+              </label>
+              <input
+                class="search__input"
+                id="search-q"
+                name="q"
+                type="search"
+                autocomplete="off"
+                aria-describedby="search-message"
+                placeholder="مثال: قانون العمل، أو 14 لسنة 2004"
+                data-en-placeholder="e.g. Labour Law, or 14 of 2004"
+              />
+              <button class="btn btn--primary search__submit" type="submit">
+                <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+                <span data-en="Search">بحث</span>
+              </button>
+            </form>
+            <div class="search__meta">
+              <p class="search__message" id="search-message" role="status"></p>
+              <a class="more-link" href="#main" data-en="Advanced search">بحث متقدم</a>
+            </div>
+
+            <div class="starts">
+              <span class="starts__label" data-en="Start here">ابدأ من هنا</span>
+              <a class="starts__link" href="#laws" data-en="The Constitution">الدستور الدائم</a>
+              <a class="starts__link" href="#laws" data-en="Civil Code">القانون المدني</a>
+              <a class="starts__link" href="#laws" data-en="Penal Code">قانون العقوبات</a>
+              <a class="starts__link" href="#laws" data-en="Labour Law">قانون العمل</a>
+            </div>
+          </div>
+
+          <aside class="reader" aria-labelledby="reader-caption">
+            <p
+              class="reader__caption"
+              id="reader-caption"
+              data-en="How a law reads on Al Meezan (sample text)"
+            >
+              هكذا يُقرأ التشريع في الميزان (نص تجريبي)
+            </p>
+            <div class="reader__body">
+              <p class="reader__meta">
+                <span data-en="Constitution · 2004">دستور · 2004</span>
+                <span class="badge badge--warning">
+                  <svg class="icon" aria-hidden="true"><use href="#i-pencil-square" /></svg>
+                  <span data-en="Amended">معدّل</span>
+                </span>
+              </p>
+              <h2 class="reader__title" data-en="Permanent Constitution of the State of Qatar">
+                الدستور الدائم لدولة قطر
+              </h2>
+              <div class="reader__tools">
+                <button class="btn btn--quiet" type="button">
+                  <svg class="icon" aria-hidden="true"><use href="#i-bookmark" /></svg>
+                  <span data-en="Save">حفظ</span>
+                </button>
+                <button class="btn btn--quiet" type="button">
+                  <svg class="icon" aria-hidden="true"><use href="#i-highlighter" /></svg>
+                  <span data-en="Highlight">تظليل</span>
+                </button>
+                <button class="btn btn--quiet" type="button">
+                  <svg class="icon" aria-hidden="true"><use href="#i-printer" /></svg>
+                  <span data-en="Print">طباعة</span>
+                </button>
+              </div>
+              <div class="article">
+                <p class="article__number" data-en="Article 1">المادة 1</p>
+                <p
+                  class="article__text"
+                  data-en="Qatar is an independent sovereign Arab State. Its religion is Islam and Shari'a law shall be a main source of its legislation. Its political system is democratic. The Arabic language shall be its official language."
+                >
+                  قطر دولة عربية مستقلة ذات سيادة. دينها الإسلام، والشريعة الإسلامية مصدر رئيسي
+                  لتشريعاتها، ونظامها ديمقراطي، ولغتها الرسمية هي اللغة العربية.
+                </p>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section section--sunken" id="types" aria-labelledby="types-title">
+        <div class="container">
+          <div class="section__head">
+            <h2 class="section__title" id="types-title" data-en="Browse by type">تصفّح حسب النوع</h2>
+          </div>
+          <ul class="types">
+            <li>
+              <a class="types__link" href="#laws">
+                <svg class="icon icon--lg" aria-hidden="true"><use href="#i-file-earmark-text" /></svg>
+                <span class="types__text">
+                  <span class="types__name" data-en="Legislation">التشريعات</span>
+                  <span class="types__desc" data-en="Laws, decree-laws, decrees and decisions">
+                    القوانين والمراسيم بقوانين والمراسيم والقرارات
+                  </span>
+                </span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+              </a>
+            </li>
+            <li>
+              <a class="types__link" href="#main">
+                <svg class="icon icon--lg" aria-hidden="true"><use href="#i-bank" /></svg>
+                <span class="types__text">
+                  <span class="types__name" data-en="Judgments">الأحكام القضائية</span>
+                  <span class="types__desc" data-en="Court rulings and the principles they set">
+                    أحكام المحاكم والمبادئ التي أرستها
+                  </span>
+                </span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+              </a>
+            </li>
+            <li>
+              <a class="types__link" href="#main">
+                <svg class="icon icon--lg" aria-hidden="true"><use href="#i-journal-text" /></svg>
+                <span class="types__text">
+                  <span class="types__name" data-en="Legal opinions">الفتاوى</span>
+                  <span class="types__desc" data-en="Official legal opinions, by subject">
+                    الآراء والفتاوى القانونية، مرتبة حسب الموضوع
+                  </span>
+                </span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+              </a>
+            </li>
+            <li>
+              <a class="types__link" href="#main">
+                <svg class="icon icon--lg" aria-hidden="true"><use href="#i-globe2" /></svg>
+                <span class="types__text">
+                  <span class="types__name" data-en="Treaties and agreements">
+                    الاتفاقيات والمعاهدات
+                  </span>
+                  <span class="types__desc" data-en="International agreements Qatar is party to">
+                    الاتفاقيات الدولية التي دولة قطر طرف فيها
+                  </span>
+                </span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+              </a>
+            </li>
+            <li>
+              <a class="types__link" href="#main">
+                <svg class="icon icon--lg" aria-hidden="true"><use href="#i-book" /></svg>
+                <span class="types__text">
+                  <span class="types__name" data-en="Official Gazette">الجريدة الرسمية</span>
+                  <span class="types__desc" data-en="Every issue, by year and number">
+                    جميع الأعداد، حسب السنة ورقم العدد
+                  </span>
+                </span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+              </a>
+            </li>
+            <li>
+              <a class="types__link" href="#main">
+                <svg class="icon icon--lg" aria-hidden="true"><use href="#i-mortarboard" /></svg>
+                <span class="types__text">
+                  <span class="types__name" data-en="Legal journal">المجلة القانونية</span>
+                  <span class="types__desc" data-en="Research and commentary on Qatari law">
+                    بحوث ودراسات في القانون القطري
+                  </span>
+                </span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+              </a>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section" id="laws" aria-labelledby="laws-title">
+        <div class="container">
+          <div class="section__head">
+            <div>
+              <h2 class="section__title" id="laws-title" data-en="Core legislation">
+                تشريعات أساسية
+              </h2>
+              <p class="section__lead">
+                <span class="badge badge--neutral" data-en="Sample data">بيانات تجريبية</span>
+              </p>
+            </div>
+            <a class="more-link" href="#main">
+              <span data-en="View all legislation">عرض كل التشريعات</span>
+              <svg class="icon icon--dir" aria-hidden="true"><use href="#i-arrow-left" /></svg>
+            </a>
+          </div>
+
+          <ol class="laws">
+            <li class="law">
+              <div>
+                <p class="law__ref" data-en="Constitution · 2004">دستور · 2004</p>
+                <h3 class="law__title">
+                  <a href="#main" data-en="Permanent Constitution of the State of Qatar">
+                    الدستور الدائم لدولة قطر
+                  </a>
+                </h3>
+              </div>
+              <div class="law__aside">
+                <span class="badge badge--warning">
+                  <svg class="icon" aria-hidden="true"><use href="#i-pencil-square" /></svg>
+                  <span data-en="Amended">معدّل</span>
+                </span>
+              </div>
+            </li>
+            <li class="law">
+              <div>
+                <p class="law__ref" data-en="Law No. 22 of 2004">قانون رقم 22 لسنة 2004</p>
+                <h3 class="law__title">
+                  <a href="#main" data-en="Promulgating the Civil Code">بإصدار القانون المدني</a>
+                </h3>
+              </div>
+              <div class="law__aside">
+                <span class="badge badge--success">
+                  <svg class="icon" aria-hidden="true"><use href="#i-check-circle" /></svg>
+                  <span data-en="In force">ساري</span>
+                </span>
+              </div>
+            </li>
+            <li class="law">
+              <div>
+                <p class="law__ref" data-en="Law No. 11 of 2004">قانون رقم 11 لسنة 2004</p>
+                <h3 class="law__title">
+                  <a href="#main" data-en="Promulgating the Penal Code">بإصدار قانون العقوبات</a>
+                </h3>
+              </div>
+              <div class="law__aside">
+                <span class="badge badge--warning">
+                  <svg class="icon" aria-hidden="true"><use href="#i-pencil-square" /></svg>
+                  <span data-en="Amended">معدّل</span>
+                </span>
+              </div>
+            </li>
+            <li class="law">
+              <div>
+                <p class="law__ref" data-en="Law No. 14 of 2004">قانون رقم 14 لسنة 2004</p>
+                <h3 class="law__title">
+                  <a href="#main" data-en="Promulgating the Labour Law">بإصدار قانون العمل</a>
+                </h3>
+              </div>
+              <div class="law__aside">
+                <span class="badge badge--warning">
+                  <svg class="icon" aria-hidden="true"><use href="#i-pencil-square" /></svg>
+                  <span data-en="Amended">معدّل</span>
+                </span>
+              </div>
+            </li>
+            <li class="law">
+              <div>
+                <p class="law__ref" data-en="Law No. 3 of 1962">قانون رقم 3 لسنة 1962</p>
+                <h3 class="law__title">
+                  <a href="#main" data-en="Labour Law">قانون العمل</a>
+                </h3>
+              </div>
+              <div class="law__aside">
+                <span class="badge badge--danger">
+                  <svg class="icon" aria-hidden="true"><use href="#i-x-circle" /></svg>
+                  <span data-en="Repealed">ملغى</span>
+                </span>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section section--sunken" aria-labelledby="powers-title">
+        <div class="container">
+          <div class="section__head">
+            <div>
+              <h2 class="section__title" id="powers-title" data-en="Browse by authority">
+                تصفّح حسب السلطة
+              </h2>
+              <p class="section__lead" data-en="Find a text through the body that issued it.">
+                اعثر على النص من الجهة التي أصدرته.
+              </p>
+            </div>
+          </div>
+          <div class="powers">
+            <div class="power">
+              <h3 class="power__title">
+                <svg class="icon" aria-hidden="true"><use href="#i-building" /></svg>
+                <span data-en="Legislative">السلطة التشريعية</span>
+              </h3>
+              <p class="power__desc" data-en="Laws passed by the Shura Council.">
+                القوانين التي أقرّها مجلس الشورى.
+              </p>
+              <a class="more-link" href="#main">
+                <span data-en="Browse legislative texts">تصفّح نصوص السلطة التشريعية</span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-arrow-left" /></svg>
+              </a>
+            </div>
+            <div class="power">
+              <h3 class="power__title">
+                <svg class="icon" aria-hidden="true"><use href="#i-bank" /></svg>
+                <span data-en="Executive">السلطة التنفيذية</span>
+              </h3>
+              <p class="power__desc" data-en="Decisions of the Council of Ministers and ministries.">
+                قرارات مجلس الوزراء والوزارات.
+              </p>
+              <a class="more-link" href="#main">
+                <span data-en="Browse executive texts">تصفّح نصوص السلطة التنفيذية</span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-arrow-left" /></svg>
+              </a>
+            </div>
+            <div class="power">
+              <h3 class="power__title">
+                <svg class="icon" aria-hidden="true"><use href="#i-hammer" /></svg>
+                <span data-en="Judicial">السلطة القضائية</span>
+              </h3>
+              <p class="power__desc" data-en="Judgments and rulings of the courts.">
+                أحكام المحاكم وقراراتها.
+              </p>
+              <a class="more-link" href="#main">
+                <span data-en="Browse judicial texts">تصفّح نصوص السلطة القضائية</span>
+                <svg class="icon icon--dir" aria-hidden="true"><use href="#i-arrow-left" /></svg>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="tools" aria-labelledby="tools-title">
+        <div class="container tools">
+          <div>
+            <h2 class="section__title" id="tools-title" data-en="Keep your place in the law">
+              احتفظ بموضعك في النص
+            </h2>
+            <p
+              class="section__lead"
+              data-en="Sign in to keep what you are working on. Reading and searching never need an account."
+            >
+              سجّل الدخول لتحتفظ بما تعمل عليه. القراءة والبحث لا يحتاجان إلى حساب.
+            </p>
+            <div class="tools__actions">
+              <a class="btn btn--primary" href="#main">
+                <svg class="icon" aria-hidden="true"><use href="#i-box-arrow-in-right" /></svg>
+                <span data-en="Sign in">تسجيل الدخول</span>
+              </a>
+            </div>
+          </div>
+          <ul class="tools__list">
+            <li class="tool">
+              <svg class="icon icon--lg" aria-hidden="true"><use href="#i-bookmark" /></svg>
+              <div>
+                <h3 class="tool__name" data-en="Save texts">احفظ النصوص</h3>
+                <p class="tool__desc" data-en="Return to a law or an article in one step.">
+                  عُد إلى القانون أو المادة بخطوة واحدة.
+                </p>
+              </div>
+            </li>
+            <li class="tool">
+              <svg class="icon icon--lg" aria-hidden="true"><use href="#i-highlighter" /></svg>
+              <div>
+                <h3 class="tool__name" data-en="Highlight passages">ظلّل الفقرات</h3>
+                <p class="tool__desc" data-en="Mark the wording that matters to your case.">
+                  ميّز العبارات التي تهمّ قضيتك.
+                </p>
+              </div>
+            </li>
+            <li class="tool">
+              <svg class="icon icon--lg" aria-hidden="true"><use href="#i-pencil-square" /></svg>
+              <div>
+                <h3 class="tool__name" data-en="Add notes">دوّن ملاحظاتك</h3>
+                <p class="tool__desc" data-en="Write a note next to any article.">
+                  اكتب ملاحظة بجانب أي مادة.
+                </p>
+              </div>
+            </li>
+            <li class="tool">
+              <svg class="icon icon--lg" aria-hidden="true"><use href="#i-printer" /></svg>
+              <div>
+                <h3 class="tool__name" data-en="Print a section">اطبع جزءاً</h3>
+                <p class="tool__desc" data-en="Print one chapter or article, not the whole law.">
+                  اطبع باباً أو مادة واحدة، لا القانون كله.
+                </p>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="site-footer__grid">
+          <div>
+            <p class="site-footer__name" data-en="Al Meezan">الميزان</p>
+            <p
+              class="site-footer__about"
+              data-en="The Qatar Legal Portal, published by the Ministry of Justice."
+            >
+              البوابة القانونية القطرية، تصدرها وزارة العدل.
+            </p>
+          </div>
+          <nav aria-label="المحتوى" data-en-aria-label="Content">
+            <h2 class="site-footer__heading" data-en="Content">المحتوى</h2>
+            <ul>
+              <li><a href="#types" data-en="Legislation">التشريعات</a></li>
+              <li><a href="#types" data-en="Judgments">الأحكام القضائية</a></li>
+              <li><a href="#types" data-en="Legal opinions">الفتاوى</a></li>
+              <li><a href="#types" data-en="Official Gazette">الجريدة الرسمية</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="المساعدة" data-en-aria-label="Help">
+            <h2 class="site-footer__heading" data-en="Help">المساعدة</h2>
+            <ul>
+              <li><a href="#main" data-en="How to search">كيف تبحث</a></li>
+              <li><a href="#main" data-en="Frequently asked questions">الأسئلة الشائعة</a></li>
+              <li><a href="#main" data-en="Contact us">اتصل بنا</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="عن البوابة" data-en-aria-label="About">
+            <h2 class="site-footer__heading" data-en="About">عن البوابة</h2>
+            <ul>
+              <li><a href="#main" data-en="About Al Meezan">عن الميزان</a></li>
+              <li><a href="#main" data-en="Terms of use">شروط الاستخدام</a></li>
+              <li><a href="#main" data-en="Accessibility">إمكانية الوصول</a></li>
+            </ul>
+          </nav>
+        </div>
+        <p
+          class="site-footer__bottom"
+          data-en="Design mock-up. Footer text and links are placeholders."
+        >
+          نموذج تصميمي. نصوص التذييل وروابطه مؤقتة.
+        </p>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        var root = document.documentElement;
+        var attrs = ['placeholder', 'aria-label'];
+        var toggle = document.getElementById('lang-toggle');
+        var toggleLabel = document.getElementById('lang-toggle-label');
+        var message = document.getElementById('search-message');
+        var form = document.getElementById('search');
+        var input = document.getElementById('search-q');
+        var state = null;
+
+        var text = {
+          ar: {
+            title: 'الميزان: نموذج تصميمي للصفحة الرئيسية',
+            empty: 'اكتب كلمة أو رقم قانون للبحث.',
+            ok: function (q) {
+              return 'نموذج تصميمي: كان البحث سيجري عن «' + q + '».';
+            },
+          },
+          en: {
+            title: 'Al Meezan: home page design mock-up',
+            empty: 'Type a word or a law number to search.',
+            ok: function (q) {
+              return 'Design mock-up: this would search for "' + q + '".';
+            },
+          },
+        };
+
+        function setLang(lang) {
+          var from = root.lang;
+          document.querySelectorAll('[data-en]').forEach(function (el) {
+            if (el.dataset.ar === undefined) el.dataset.ar = el.textContent.trim().replace(/\s+/g, ' ');
+            el.textContent = el.dataset[lang];
+          });
+          attrs.forEach(function (name) {
+            document.querySelectorAll('[data-en-' + name + ']').forEach(function (el) {
+              var key = 'data-ar-' + name;
+              if (!el.hasAttribute(key)) el.setAttribute(key, el.getAttribute(name));
+              el.setAttribute(name, el.getAttribute('data-' + lang + '-' + name));
+            });
+          });
+          root.lang = lang;
+          root.dir = lang === 'ar' ? 'rtl' : 'ltr';
+          document.title = text[lang].title;
+          toggle.lang = from;
+          toggleLabel.textContent = lang === 'ar' ? 'English' : 'العربية';
+          renderMessage();
+        }
+
+        function renderMessage() {
+          if (!state) return;
+          var t = text[root.lang];
+          message.dataset.kind = state.kind;
+          message.textContent = state.kind === 'error' ? t.empty : t.ok(state.q);
+          form.dataset.invalid = String(state.kind === 'error');
+          input.setAttribute('aria-invalid', String(state.kind === 'error'));
+        }
+
+        toggle.addEventListener('click', function () {
+          setLang(root.lang === 'ar' ? 'en' : 'ar');
+        });
+
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+          var q = input.value.trim();
+          state = q ? { kind: 'ok', q: q } : { kind: 'error' };
+          renderMessage();
+          if (!q) input.focus();
+        });
+
+        var navToggle = document.querySelector('.nav-toggle');
+        var nav = document.getElementById('site-nav');
+        function setNav(open) {
+          navToggle.setAttribute('aria-expanded', String(open));
+          nav.dataset.open = String(open);
+        }
+        navToggle.addEventListener('click', function () {
+          setNav(navToggle.getAttribute('aria-expanded') !== 'true');
+        });
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape' && navToggle.getAttribute('aria-expanded') === 'true') {
+            setNav(false);
+            navToggle.focus();
+          }
+        });
+        nav.addEventListener('click', function (event) {
+          if (event.target.closest('a')) setNav(false);
+        });
+      })();
+    </script>
+  </body>
+</html>
